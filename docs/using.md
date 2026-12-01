@@ -461,6 +461,10 @@ asset cache and `X_VCPKG_ASSET_SOURCES` is not set. On a binary-cache hit vcpkg 
 
 ## Tests in phases
 
+A `build.yml` leg runs its tests unless it sets `"tests": false`. Up to and including v0.1.35 the Test step was also
+skipped for a leg that left `tests` out, so a project that did not set it built without testing. Repinning past that tag
+turns those tests on: run the new pin on a branch first, because tests that never ran there may fail.
+
 `actions/run-ctest` runs CTest in phases, re-runs the tests that failed once, by name, and reports a test that failed and
 then passed as a flaky pass (a warning, not a failure). A test that fails twice fails the run, and so does a re-run that
 cannot start (the summary says so, and does not call it a second failure). The failed names go to `<build-dir>/rerun-<phase>.txt`
