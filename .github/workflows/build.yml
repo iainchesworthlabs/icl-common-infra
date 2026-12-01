@@ -149,8 +149,10 @@ jobs:
           if [ -n "$CONFIG" ]; then args+=(--config "$CONFIG"); fi
           cmake --build --preset "$PRESET" ${args[@]+"${args[@]}"}
 
+      # Compared as text: an unset value and `false` are equal to GitHub, so `matrix.tests != false` skipped
+      # the tests of every leg that left `tests` out (scripts/tests/test_build_workflow_guards.py).
       - name: Test
-        if: matrix.tests != false
+        if: toJSON(matrix.tests) != 'false'
         uses: $/actions/run-ctest
         with:
           build-dir: ${{ matrix.build_dir || format('build/{0}', matrix.preset) }}
