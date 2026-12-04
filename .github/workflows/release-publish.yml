@@ -127,7 +127,9 @@ jobs:
             exit 1
           fi
           version="${BASH_REMATCH[1]}"
-          git fetch --no-tags origin "$DEFAULT_BRANCH"
+          # The checkout above is full depth, so it already holds origin/<branch>. A fetch with no credentials (the checkout keeps none)
+          # fails in a private repository ("could not read Username"), so it is made only when the ref is somehow missing.
+          git rev-parse --verify --quiet "origin/$DEFAULT_BRANCH" > /dev/null || git fetch --no-tags origin "$DEFAULT_BRANCH"
           if ! git merge-base --is-ancestor "$GITHUB_SHA" "origin/$DEFAULT_BRANCH"; then
             echo "::error::$TAG does not point at a commit on $DEFAULT_BRANCH"
             exit 1
