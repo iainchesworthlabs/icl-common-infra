@@ -32,8 +32,8 @@ inputs:
   extra-profiles:
     description: >-
       Profiles of further bundles that the application carries (a watch app, an extension), one per line, each
-      `<bundle id>:<base64 of its .mobileprovision>`, for example
-      `com.example.app.watch:${{ secrets.IOS_WATCH_PROVISIONING_PROFILE_BASE64 }}`. Each is checked as the first profile is
+      `<bundle id>:<base64 of its .mobileprovision>`, for example the bundle identifier of the watch application, a colon and
+      the repository secret that holds its profile (docs/ios-signing.md has the workflow). Each is checked as the first profile is
       (its App ID, its expiry, no devices for app-store) and must belong to the same team. A line whose profile is empty
       stops the job and names the bundle. Empty: none.
     default: ""

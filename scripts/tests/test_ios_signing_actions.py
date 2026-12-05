@@ -75,6 +75,28 @@ def exists(path: str) -> bool:
     return subprocess.run([BASH, "-c", '[ -e "$1" ]', "x", str(path)], check=False).returncode == 0
 
 
+class Manifests(unittest.TestCase):
+    """What GitHub reads before it runs a step, which the fakes of the shell tests below never see."""
+
+    def test_no_text_of_an_input_is_an_expression(self) -> None:
+        # GitHub evaluates `${{ ... }}` anywhere in an action's manifest, a description included, and refuses the whole action
+        # when the expression names something that does not exist there (v0.1.38 of import-ios-signing did: "Unrecognized
+        # named-value: 'secrets'", at "Set up job", before any step ran). Only the outputs and the steps may use expressions.
+        for action in ("import-ios-signing", "export-ios-ipa", "upload-testflight"):
+            with self.subTest(action):
+                lines = (ACTIONS / action / "action.yml").read_text(encoding="utf-8").splitlines()
+                inputs = lines[lines.index("inputs:") : lines.index("outputs:") if "outputs:" in lines else lines.index("runs:")]
+                found = [line for line in inputs if "${{" in line]
+                self.assertEqual(found, [], "an expression in the text of an input")
+
+    def test_the_description_of_the_action_is_not_an_expression_either(self) -> None:
+        for action in ("import-ios-signing", "export-ios-ipa", "upload-testflight"):
+            with self.subTest(action):
+                lines = (ACTIONS / action / "action.yml").read_text(encoding="utf-8").splitlines()
+                head = lines[: lines.index("inputs:")]
+                self.assertEqual([line for line in head if "${{" in line], [])
+
+
 @unittest.skipIf(BASH is None, "needs bash")
 class Actions(unittest.TestCase):
     def setUp(self) -> None:
