@@ -24,6 +24,7 @@ There are two ways to get a build onto a device, and the same two actions make e
 |---|---|---|
 | Apple Distribution certificate (`IOS_DIST_CERT_P12_BASE64`) and its password (`IOS_DIST_CERT_PASSWORD`) | organisation secrets, restricted to the repositories that build for iOS | One certificate signs every app of the team |
 | Provisioning profile (`IOS_PROVISIONING_PROFILE_BASE64`) | repository secret | A profile belongs to one App ID, and an ad-hoc one to a list of devices |
+| A further profile for each bundle the app carries, such as `IOS_WATCH_PROVISIONING_PROFILE_BASE64` | repository secret | A watch app or an extension has its own App ID, so its own profile |
 | The bundle identifier, the scheme, the file names | the project's workflow | |
 
 The bundle identifier is **`com.iainchesworthlabs.<app>`**, the same string as the Android application id, and it is what
@@ -129,6 +130,45 @@ never installs on it. A profile lasts a year.
   with:
     remove: "true"
 ```
+
+## An app that carries a watch app or an extension
+
+A watch app, a widget or any other bundle inside the application has its own App ID, so it is signed with its own
+profile. Register the App ID (its identifier starts with the application's: `com.example.app.watch`) and make an App Store
+profile for it with the same certificate. All of an app's profiles must be of one team. It does **not** need its own
+App Store Connect record: it is part of the application's.
+
+Give the further profiles to `import-ios-signing` in `extra-profiles`, one `<bundle id>:<base64>` to a line, and pass its
+output of the same name on to `export-ios-ipa`:
+
+```yaml
+- uses: iainchesworthlabs/icl-common-infra/actions/import-ios-signing@<commit>
+  id: signing
+  with:
+    certificate-base64: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
+    certificate-password: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+    profile-base64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+    bundle-id: com.example.app
+    extra-profiles: |
+      com.example.app.watch:${{ secrets.IOS_WATCH_PROVISIONING_PROFILE_BASE64 }}
+    method: app-store
+
+- uses: iainchesworthlabs/icl-common-infra/actions/export-ios-ipa@<commit>
+  with:
+    project: build/ios-release/Example.xcodeproj
+    scheme: example
+    bundle-id: com.example.app
+    team-id: ${{ steps.signing.outputs.team-id }}
+    profile-name: ${{ steps.signing.outputs.profile-name }}
+    extra-profiles: ${{ steps.signing.outputs.extra-profiles }}
+    method: app-store
+    output: dist/Example.ipa
+```
+
+Each extra profile is checked as the first is: its App ID, its expiry and, for `app-store`, that it lists no devices. A line
+whose secret is empty stops the job and names the bundle. The export options then list every profile, so `xcodebuild
+-exportArchive` signs each bundle with its own. The action does not build the extra bundle: the project's own configure and
+scheme must put it in the archive, signed manually with the profile name (the output `extra-profiles` has each name).
 
 ## In the project
 

@@ -10,6 +10,9 @@ description: >-
   device. Only counts and names are printed, never
   a device or a secret.
 
+  An app that carries other signed bundles (a watch app, an extension) has a profile for each bundle identifier. Give the
+  further ones in `extra-profiles`: each is checked and installed the same way, and must be for the same team.
+
   Run on a macOS runner. Call it again with `remove: true` in a step that has `if: always()` to delete the keychain and
   the profile; a composite action cannot do that itself.
 
@@ -25,6 +28,14 @@ inputs:
     default: ""
   bundle-id:
     description: The bundle identifier the profile must be for.
+    default: ""
+  extra-profiles:
+    description: >-
+      Profiles of further bundles that the application carries (a watch app, an extension), one per line, each
+      `<bundle id>:<base64 of its .mobileprovision>`, for example
+      `com.example.app.watch:${{ secrets.IOS_WATCH_PROVISIONING_PROFILE_BASE64 }}`. Each is checked as the first profile is
+      (its App ID, its expiry, no devices for app-store) and must belong to the same team. A line whose profile is empty
+      stops the job and names the bundle. Empty: none.
     default: ""
   method:
     description: "ad-hoc (a profile that lists devices) or app-store (one that lists none)."
@@ -43,6 +54,11 @@ outputs:
   profile-uuid:
     description: The profile's UUID.
     value: ${{ steps.import.outputs.profile-uuid }}
+  extra-profiles:
+    description: >-
+      One line per extra profile, `<bundle id>=<profile name>`: the form that the `extra-profiles` input of `export-ios-ipa`
+      takes. Empty when there is none.
+    value: ${{ steps.import.outputs.extra-profiles }}
 
 runs:
   using: composite
@@ -55,6 +71,7 @@ runs:
         CERT_PASSWORD: ${{ inputs.certificate-password }}
         PROFILE_B64: ${{ inputs.profile-base64 }}
         BUNDLE_ID: ${{ inputs.bundle-id }}
+        EXTRA_PROFILES: ${{ inputs.extra-profiles }}
         METHOD: ${{ inputs.method }}
         REMOVE: ${{ inputs.remove }}
       run: |
@@ -63,8 +80,12 @@ runs:
         if [ "$REMOVE" = true ]; then
           # The paths are fixed, or written to a file by the import below: nothing goes through GITHUB_ENV.
           security delete-keychain "$RUNNER_TEMP/icl-ios.keychain-db" 2>/dev/null || true
+          # One path to a line (an earlier version wrote one path without a final newline).
           if [ -f "$RUNNER_TEMP/icl-ios-profile-path" ]; then
-            rm -f "$(cat "$RUNNER_TEMP/icl-ios-profile-path")" "$RUNNER_TEMP/icl-ios-profile-path"
+            while IFS= read -r installed || [ -n "$installed" ]; do
+              [ -z "$installed" ] || rm -f "$installed"
+            done < "$RUNNER_TEMP/icl-ios-profile-path"
+            rm -f "$RUNNER_TEMP/icl-ios-profile-path"
           fi
           exit 0
         fi
@@ -81,12 +102,27 @@ runs:
         fi
         case "$METHOD" in ad-hoc | app-store) ;; *) fail "method is '$METHOD': use ad-hoc or app-store." ;; esac
 
+        # The extra profiles, one `<bundle id>:<base64>` to a line: a line with no profile names its bundle and stops here.
+        extra_bundles=()
+        extra_b64s=()
+        while IFS= read -r line || [ -n "$line" ]; do
+          line="${line#"${line%%[![:space:]]*}"}"
+          line="${line%"${line##*[![:space:]]}"}"
+          [ -n "$line" ] || continue
+          case "$line" in *:*) ;; *) fail "An extra-profiles line is not '<bundle id>:<base64 of the profile>'." ;; esac
+          extra_bundle="${line%%:*}"
+          extra_b64="${line#*:}"
+          [ -n "$extra_bundle" ] || fail "An extra-profiles line has no bundle identifier before the colon."
+          [ -n "$extra_b64" ] || fail "The profile for $extra_bundle is empty: set its secret (extra-profiles)."
+          extra_bundles+=("$extra_bundle")
+          extra_b64s+=("$extra_b64")
+        done <<< "$EXTRA_PROFILES"
+
         keychain="$RUNNER_TEMP/icl-ios.keychain-db"
         password="$(openssl rand -hex 24)"
         echo "::add-mask::$password"
 
         printf '%s' "$CERT_B64" | base64 --decode > "$RUNNER_TEMP/icl-dist.p12"
-        printf '%s' "$PROFILE_B64" | base64 --decode > "$RUNNER_TEMP/icl.mobileprovision"
 
         security create-keychain -p "$password" "$keychain"
         security set-keychain-settings -lut 21600 "$keychain"
@@ -101,34 +137,64 @@ runs:
         identities="$(security find-identity -v -p codesigning "$keychain" | grep -c 'Apple Distribution' || true)"
         [ "$identities" -ge 1 ] || fail "The certificate holds no 'Apple Distribution' identity with its private key (or the password is wrong). Export it from Keychain Access as a .p12 including its private key, and base64 it."
 
-        profile="$RUNNER_TEMP/icl.mobileprovision"
-        security cms -D -i "$profile" > "$RUNNER_TEMP/icl-profile.plist"
-        pb() { /usr/libexec/PlistBuddy -c "Print :$1" "$RUNNER_TEMP/icl-profile.plist"; }
-        uuid="$(pb UUID)"
-        name="$(pb Name)"
-        team="$(pb TeamIdentifier:0)"
-        appid="$(pb Entitlements:application-identifier)"
-        expires="$(plutil -extract ExpirationDate raw -o - "$RUNNER_TEMP/icl-profile.plist")"
-        devices="$(/usr/libexec/PlistBuddy -c 'Print :ProvisionedDevices' "$RUNNER_TEMP/icl-profile.plist" 2>/dev/null | grep -c '^    ' || true)"
-        now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-
-        [ "$appid" = "$team.$BUNDLE_ID" ] || fail "The profile is for '$appid', not $team.$BUNDLE_ID. Make a profile for the App ID $BUNDLE_ID."
-        [[ "$expires" > "$now" ]] || fail "The profile expired on $expires. Make it again in the Apple developer portal and set the secret again."
-        if [ "$METHOD" = ad-hoc ]; then
-          [ "$devices" -gt 0 ] || fail "The profile lists no devices, so it is not an ad-hoc profile (a store profile cannot install on a device)."
-        else
-          [ "$devices" -eq 0 ] || fail "The profile lists $devices device(s), so it is an ad-hoc or development profile, not an App Store one."
-        fi
-
         dir="$HOME/Library/MobileDevice/Provisioning Profiles"
         mkdir -p "$dir"
-        cp "$profile" "$dir/$uuid.mobileprovision"
-        printf '%s' "$dir/$uuid.mobileprovision" > "$RUNNER_TEMP/icl-ios-profile-path"
-        rm -f "$RUNNER_TEMP/icl-profile.plist" "$RUNNER_TEMP/icl.mobileprovision"
+        : > "$RUNNER_TEMP/icl-ios-profile-path"
+
+        # Decode a profile, check it for a bundle identifier and install it. Sets profile_uuid, profile_name and profile_team.
+        install_profile() {
+          local b64="$1" bundle="$2" index="$3"
+          local profile="$RUNNER_TEMP/icl-$index.mobileprovision" plist="$RUNNER_TEMP/icl-profile-$index.plist"
+          printf '%s' "$b64" | base64 --decode > "$profile"
+          security cms -D -i "$profile" > "$plist"
+          local appid expires devices now
+          profile_uuid="$(/usr/libexec/PlistBuddy -c "Print :UUID" "$plist")"
+          profile_name="$(/usr/libexec/PlistBuddy -c "Print :Name" "$plist")"
+          profile_team="$(/usr/libexec/PlistBuddy -c "Print :TeamIdentifier:0" "$plist")"
+          appid="$(/usr/libexec/PlistBuddy -c "Print :Entitlements:application-identifier" "$plist")"
+          expires="$(plutil -extract ExpirationDate raw -o - "$plist")"
+          devices="$(/usr/libexec/PlistBuddy -c 'Print :ProvisionedDevices' "$plist" 2>/dev/null | grep -c '^    ' || true)"
+          now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+          [ "$appid" = "$profile_team.$bundle" ] || fail "The profile is for '$appid', not $profile_team.$bundle. Make a profile for the App ID $bundle."
+          [[ "$expires" > "$now" ]] || fail "The profile for $bundle expired on $expires. Make it again in the Apple developer portal and set the secret again."
+          if [ "$METHOD" = ad-hoc ]; then
+            [ "$devices" -gt 0 ] || fail "The profile for $bundle lists no devices, so it is not an ad-hoc profile (a store profile cannot install on a device)."
+          else
+            [ "$devices" -eq 0 ] || fail "The profile for $bundle lists $devices device(s), so it is an ad-hoc or development profile, not an App Store one."
+          fi
+
+          cp "$profile" "$dir/$profile_uuid.mobileprovision"
+          printf '%s\n' "$dir/$profile_uuid.mobileprovision" >> "$RUNNER_TEMP/icl-ios-profile-path"
+          rm -f "$profile" "$plist"
+          echo "profile '$profile_name' (team $profile_team) is for $bundle, lists $devices device(s) and expires $expires"
+        }
+
+        install_profile "$PROFILE_B64" "$BUNDLE_ID" 0
+        uuid="$profile_uuid"
+        name="$profile_name"
+        team="$profile_team"
+
+        extra_out=""
+        # An index and a count, not "${!extra_bundles[@]}": an empty array is an unbound variable to the bash 3.2 of an old Mac.
+        extra_count="${#extra_bundles[@]}"
+        i=0
+        while [ "$i" -lt "$extra_count" ]; do
+          install_profile "${extra_b64s[$i]}" "${extra_bundles[$i]}" "$((i + 1))"
+          [ "$profile_team" = "$team" ] || fail "The profile for ${extra_bundles[$i]} belongs to team $profile_team, not $team. All of an app's profiles are of one team."
+          extra_out+="${extra_bundles[$i]}=$profile_name"$'\n'
+          i=$((i + 1))
+        done
 
         {
           echo "team-id=$team"
           echo "profile-name=$name"
           echo "profile-uuid=$uuid"
+          if [ -n "$extra_out" ]; then
+            echo "extra-profiles<<ICL_EXTRA_PROFILES_END"
+            printf '%s' "$extra_out"
+            echo "ICL_EXTRA_PROFILES_END"
+          else
+            echo "extra-profiles="
+          fi
         } >> "$GITHUB_OUTPUT"
-        echo "profile '$name' (team $team) is for $BUNDLE_ID, lists $devices device(s) and expires $expires"
