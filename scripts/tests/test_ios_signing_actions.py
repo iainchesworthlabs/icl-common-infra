@@ -84,6 +84,7 @@ class Actions(unittest.TestCase):
         self.bin.mkdir()
         for name, body in STUBS.items():
             (self.bin / name).write_text(body, newline="\n")
+            (self.bin / name).chmod(0o755)  # Linux will not run a fake without it; Windows does not mind
         self.runner = self.tmp / "runner"
         self.runner.mkdir()
         (self.tmp / "home").mkdir()
