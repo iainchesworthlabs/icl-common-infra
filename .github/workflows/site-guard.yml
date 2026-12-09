@@ -22,6 +22,10 @@ on:
         description: The tags whose trees count as the move of a release.
         type: string
         default: "v*"
+      runner:
+        description: JSON array of runner labels.
+        type: string
+        default: '["ubuntu-24.04"]'
 
 permissions: {}
 
@@ -29,7 +33,7 @@ jobs:
   guard:
     name: Check what the push to site changed
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/site' }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ fromJSON(inputs.runner) }}
     timeout-minutes: 5
     permissions:
       contents: read

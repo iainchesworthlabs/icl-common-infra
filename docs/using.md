@@ -16,7 +16,7 @@ defines two jobs by name: `CI Status` (using the `ci-status` action) and
 | `docs-deploy.yml` | Publishes the Pages artifact from the same run. Needs `pages: write` and `id-token: write` on the calling job. | `runner` |
 | `docs-deploy-aws.yml` | Publishes the built site to S3 behind CloudFront by OIDC, or removes a pull request preview. Needs `contents: read`, `id-token: write` and `pull-requests: write` on the calling job. See "Docs on AWS". | `prefix`, `mode`, `artifact-name`, `preview`, `pr-number`, `region`, `site-url`, `production-ref`, `runner`; secrets `DOCS_ROLE_ARN`, `DOCS_PREVIEW_ROLE_ARN`, `DOCS_BUCKET`, `DOCS_DISTRIBUTION_ID` |
 | `publish-site.yml` | Between releases: lists the site files a push to `develop` changed, waits for the approval of the `site-release` environment, then pushes one site-files-only commit to the branch `site`. See "Publishing the site between releases". | `paths-file`, `environment`; secrets `RELEASE_BOT_APP_ID`, `RELEASE_BOT_PRIVATE_KEY` |
-| `site-guard.yml` | A job in the caller's Docs workflow: refuses a push to `site` that changes a file that is not a site path, unless it is the move of a release. | `paths-file`, `tags-glob` |
+| `site-guard.yml` | A job in the caller's Docs workflow: refuses a push to `site` that changes a file that is not a site path, unless it is the move of a release. | `paths-file`, `tags-glob`, `runner` |
 | `site-move.yml` | A job in the caller's release workflow: moves `site` to the tagged commit (a fast-forward, or a merge commit that has the tag's tree). | secrets `RELEASE_BOT_APP_ID`, `RELEASE_BOT_PRIVATE_KEY` |
 | `release-publish.yml` | Tag checks, release notes check, SHA-512 sums, GPG signatures checked against the committed public key, SBOM, attestations, optional project verification, GitHub Release, fast-forward of `main`. | `artifact-pattern`, `generate-sbom`, `public-key`, `verify-script`, `pre-release-script`, `spdx-sbom`, `cyclonedx-sbom`, `notes-script`, `draft`, `title` |
 | `zizmor.yml` | Workflow static analysis, at the version the caller pins in `ci/requirements-zizmor.txt` (or this repository's, without the file). | `min-severity`, `requirements-file`, `runner` |
@@ -24,11 +24,12 @@ defines two jobs by name: `CI Status` (using the `ci-status` action) and
 
 ## Runners
 
-`policy.yml`, `codeql.yml`, `zizmor.yml`, `docs.yml`, `docs-deploy.yml`, `docs-deploy-aws.yml` and
+`policy.yml`, `codeql.yml`, `zizmor.yml`, `docs.yml`, `docs-deploy.yml`, `docs-deploy-aws.yml`, `site-guard.yml` and
 `dependabot-auto-merge.yml` take an optional `runner` input: a JSON array of runner labels, default `["ubuntu-24.04"]`.
 Every job of the workflow uses it as `runs-on: ${{ fromJSON(inputs.runner) }}`, including the preview removal of
 `docs-deploy-aws.yml`. A caller that does not pass it gets the hosted `ubuntu-24.04` job it always had. `build.yml` takes
-a `runner` per leg, and `release-publish.yml` has no such input: it runs on hosted `ubuntu-24.04`.
+a `runner` per leg, and `release-publish.yml`, `publish-site.yml` and `site-move.yml` have no such input: they hold the release bot's key and run on hosted
+`ubuntu-24.04`.
 
 ```yaml
 jobs:

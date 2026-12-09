@@ -21,12 +21,15 @@ ROUTABLE = (
     "docs-deploy.yml",
     "docs.yml",
     "policy.yml",
+    "site-guard.yml",
     "zizmor.yml",
 )
 # Reusable workflows that choose the runner some other way.
 OTHER = {
     "build.yml": "each leg names its runner (`runner` in the leg)",
     "release-publish.yml": "holds the signing key and the release bot; a hosted runner until the owner decides",
+    "publish-site.yml": "its release job holds the release bot's App key; a hosted runner until the owner decides",
+    "site-move.yml": "holds the release bot's App key; a hosted runner until the owner decides",
 }
 JOBS_WITH_A_RUNNER = {
     "codeql.yml": 1,
@@ -35,6 +38,7 @@ JOBS_WITH_A_RUNNER = {
     "docs-deploy.yml": 1,
     "docs.yml": 1,
     "policy.yml": 1,
+    "site-guard.yml": 1,
     "zizmor.yml": 1,
 }
 
