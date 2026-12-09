@@ -1,0 +1,203 @@
+name: Publish the site
+
+# Reusable. Puts a change that touches only site files live between releases, with an approval and without the
+# application CI (docs/using.md, "Publishing the site between releases").
+#
+# The caller runs it on a push to develop that changes a site path, and by hand. Two jobs:
+#
+#   plan     lists the site files that `site` would change, in the job summary, and
+#   release  waits for the approval of a GitHub environment (`site-release`), then makes one commit on top of `site` that
+#            holds those files and pushes it to `site`. The caller's Docs workflow deploys on that push.
+#
+# Only the files that match tools/docs/site_paths.json (the `paths-file` input) are copied. Everything else on `site` stays at
+# the last release, and site-guard.yml refuses a push to `site` that changes anything else unless it is a release.
+#
+# The environment holds the approval: the owner adds a required reviewer to it. An environment with no reviewer does not wait.
+# The push is made with the release bot's App token, because a push made with GITHUB_TOKEN does not start workflows and the
+# role that deploys trusts only a push to `site`. The caller passes RELEASE_BOT_APP_ID and RELEASE_BOT_PRIVATE_KEY.
+#
+# The caller sets the trigger, its `paths:` (the same list as the file, which the caller checks), and
+#
+#   concurrency: { group: publish-site, cancel-in-progress: false }
+#
+# so that publishes go one at a time and a run that waits for approval is not cancelled by a later one.
+
+on:
+  workflow_call:
+    inputs:
+      paths-file:
+        description: The list of site paths, relative to the repository root.
+        type: string
+        default: tools/docs/site_paths.json
+      environment:
+        description: The GitHub environment that holds the approval.
+        type: string
+        default: site-release
+    secrets:
+      RELEASE_BOT_APP_ID:
+        description: The id of the release bot's GitHub App.
+        required: false
+      RELEASE_BOT_PRIVATE_KEY:
+        description: The private key of the release bot's GitHub App.
+        required: false
+
+permissions: {}
+
+jobs:
+  plan:
+    name: Show what would be published
+    if: ${{ github.ref == 'refs/heads/develop' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.plan.outputs.changed }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Is there a site branch
+        id: exists
+        shell: bash
+        run: |
+          set -euo pipefail
+          if git rev-parse --verify --quiet refs/remotes/origin/site >/dev/null; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            {
+              echo "## The site branch does not exist yet"
+              echo
+              echo "Nothing can be published between releases until the branch \`site\` exists. The first release creates it."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice::The branch site does not exist yet, so there is nothing to publish to."
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: List the site files that would change
+        id: plan
+        if: ${{ steps.exists.outputs.exists == 'true' }}
+        uses: $/actions/publish-site
+        with:
+          command: plan
+          paths-file: ${{ inputs.paths-file }}
+          source: ${{ github.sha }}
+
+      - name: Write the summary
+        if: ${{ steps.exists.outputs.exists == 'true' }}
+        shell: bash
+        env:
+          CHANGED: ${{ steps.plan.outputs.changed }}
+          COUNT: ${{ steps.plan.outputs.count }}
+          PLAN_FILE: ${{ steps.plan.outputs.plan-file }}
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: |
+          set -euo pipefail
+          {
+            if [ "$CHANGED" != true ]; then
+              echo "## Nothing to publish"
+              echo
+              echo "The site files of \`${GITHUB_SHA::12}\` are the site files that \`site\` already has."
+            else
+              echo "## Publishing would change $COUNT site file(s)"
+              echo
+              echo "A is added, M is changed and D is deleted, compared with \`site\` at \`$(git rev-parse --short=12 origin/site)\`."
+              echo "Only site files are copied; nothing else on \`site\` changes."
+              echo
+              echo '```'
+              grep '^[AMD] ' "$PLAN_FILE"
+              echo '```'
+              echo
+              echo "The next job waits for approval of the \`$ENVIRONMENT\` environment before it publishes."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    name: Publish to the site branch
+    needs: plan
+    if: ${{ github.ref == 'refs/heads/develop' && needs.plan.outputs.changed == 'true' }}
+    # The owner adds a required reviewer to this environment (Settings, Environments), and the job then waits for the
+    # approval. Without a reviewer the job runs at once. The environment needs no secret and no branch rule of its own.
+    environment: ${{ inputs.environment }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - name: Create a token for the release bot
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.RELEASE_BOT_APP_ID }}
+          private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
+          permission-contents: write
+
+      # The token reads the repository (it has contents: write) and is not kept in the clone: the push below passes it
+      # for that one command only.
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          token: ${{ steps.app.outputs.token }}
+
+      - name: Is the site already past this commit
+        id: past
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! git rev-parse --verify --quiet refs/remotes/origin/site >/dev/null; then
+            echo "::error::The branch site does not exist yet. The first release creates it."
+            exit 1
+          fi
+          # A release that was cut at or after this commit has taken its site files already. Publishing them again from here
+          # would put older files over newer ones.
+          if git merge-base --is-ancestor "$GITHUB_SHA" origin/site; then
+            echo "The branch site already contains ${GITHUB_SHA::12}, so there is nothing to publish from it." >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice::The branch site already contains this commit."
+            echo "past=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "past=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build the commit
+        id: build
+        if: ${{ steps.past.outputs.past != 'true' }}
+        uses: $/actions/publish-site
+        with:
+          command: build
+          paths-file: ${{ inputs.paths-file }}
+          source: ${{ github.sha }}
+          message: Publish the site from develop at ${{ github.sha }}
+
+      - name: Move the site branch
+        if: ${{ steps.past.outputs.past != 'true' && steps.build.outputs.changed == 'true' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GIT_TERMINAL_PROMPT: "0"
+          COMMIT: ${{ steps.build.outputs.commit }}
+          PLAN_FILE: ${{ steps.build.outputs.plan-file }}
+        run: |
+          set -euo pipefail
+          site_before=$(git rev-parse origin/site)
+          # The token goes to git through the environment, so it is on no command line. git refuses a push that is not a
+          # fast-forward, and nothing here forces one.
+          basic=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
+          echo "::add-mask::$basic"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $basic"
+          git push origin "$COMMIT:refs/heads/site"
+          {
+            echo "## Published to the site branch"
+            echo
+            echo "\`site\` moved from \`${site_before::12}\` to \`${COMMIT::12}\`, made from the site files of \`${GITHUB_SHA::12}\`."
+            echo "The Docs workflow builds and deploys it."
+            echo
+            echo '```'
+            grep '^[AMD] ' "$PLAN_FILE"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

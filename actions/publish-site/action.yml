@@ -1,0 +1,97 @@
+name: Publish the site files
+description: >-
+  Runs scripts/publish_site.py of this repository: `plan` lists the site files that differ between the branch `site` and a
+  commit, `build` makes the commit that would carry them (nothing is pushed), and `guard` checks that a push to `site` changed
+  site files only (or is the move of a release). The list of site paths is a file of the repository being published,
+  tools/docs/site_paths.json by default. The working tree must be a clone of that repository with full history.
+
+inputs:
+  command:
+    description: plan, build or guard.
+    required: true
+  paths-file:
+    description: The list of site paths, relative to the repository root.
+    default: tools/docs/site_paths.json
+  site:
+    description: plan and build. The ref of the published site.
+    default: origin/site
+  source:
+    description: plan and build. The ref that the site files come from.
+    default: ""
+  message:
+    description: build. The commit message.
+    default: ""
+  before:
+    description: guard. The commit that the branch was at before the push.
+    default: ""
+  after:
+    description: guard. The commit that the branch is at after the push.
+    default: ""
+  tags-glob:
+    description: guard. The tags whose trees count as the move of a release.
+    default: "v*"
+
+outputs:
+  changed:
+    description: "plan and build: true when there is something to publish, false when there is not."
+    value: ${{ steps.run.outputs.changed }}
+  count:
+    description: "plan: the number of site files that would change."
+    value: ${{ steps.run.outputs.count }}
+  commit:
+    description: "build: the id of the commit that was made."
+    value: ${{ steps.run.outputs.commit }}
+  plan-file:
+    description: "plan and build: a file that lists the changes, one `A path`, `M path` or `D path` per line."
+    value: ${{ steps.run.outputs.plan-file }}
+
+runs:
+  using: composite
+  steps:
+    - name: Run publish_site.py
+      id: run
+      shell: bash
+      env:
+        SCRIPTS: ${{ github.action_path }}/../../scripts
+        COMMAND: ${{ inputs.command }}
+        PATHS_FILE: ${{ inputs.paths-file }}
+        SITE: ${{ inputs.site }}
+        SOURCE: ${{ inputs.source }}
+        MESSAGE: ${{ inputs.message }}
+        BEFORE: ${{ inputs.before }}
+        AFTER: ${{ inputs.after }}
+        TAGS_GLOB: ${{ inputs.tags-glob }}
+      run: |
+        set -euo pipefail
+        tool=(python3 "$SCRIPTS/publish_site.py" --paths "$PATHS_FILE")
+        plan="$RUNNER_TEMP/site-plan.txt"
+        case "$COMMAND" in
+          plan | build)
+            [ -n "$SOURCE" ] || { echo "::error::source is required for $COMMAND"; exit 2; }
+            "${tool[@]}" plan --site "$SITE" --source "$SOURCE" | tee "$plan"
+            count=$(grep -c '^[AMD] ' "$plan" || true)
+            echo "plan-file=$plan" >> "$GITHUB_OUTPUT"
+            echo "count=$count" >> "$GITHUB_OUTPUT"
+            if [ "$count" -eq 0 ]; then echo "changed=false" >> "$GITHUB_OUTPUT"; else echo "changed=true" >> "$GITHUB_OUTPUT"; fi
+            if [ "$COMMAND" = build ] && [ "$count" -ne 0 ]; then
+              [ -n "$MESSAGE" ] || { echo "::error::message is required for build"; exit 2; }
+              status=0
+              commit=$("${tool[@]}" build --site "$SITE" --source "$SOURCE" --message "$MESSAGE") || status=$?
+              if [ "$status" -eq 3 ]; then
+                echo "changed=false" >> "$GITHUB_OUTPUT"
+              elif [ "$status" -ne 0 ]; then
+                exit "$status"
+              else
+                echo "commit=$commit" >> "$GITHUB_OUTPUT"
+              fi
+            fi
+            ;;
+          guard)
+            [ -n "$BEFORE" ] && [ -n "$AFTER" ] || { echo "::error::before and after are required for guard"; exit 2; }
+            "${tool[@]}" guard --before "$BEFORE" --after "$AFTER" --tags-glob "$TAGS_GLOB"
+            ;;
+          *)
+            echo "::error::command has to be plan, build or guard"
+            exit 2
+            ;;
+        esac

@@ -15,17 +15,21 @@ defines two jobs by name: `CI Status` (using the `ci-status` action) and
 | `docs.yml` | `mkdocs build --strict`; uploads the Pages artifact when `upload: true`, and the plain site as an artifact when `site-artifact` is set. | `requirements`, `upload`, `site-artifact`, `runner` |
 | `docs-deploy.yml` | Publishes the Pages artifact from the same run. Needs `pages: write` and `id-token: write` on the calling job. | `runner` |
 | `docs-deploy-aws.yml` | Publishes the built site to S3 behind CloudFront by OIDC, or removes a pull request preview. Needs `contents: read`, `id-token: write` and `pull-requests: write` on the calling job. See "Docs on AWS". | `prefix`, `mode`, `artifact-name`, `preview`, `pr-number`, `region`, `site-url`, `production-ref`, `runner`; secrets `DOCS_ROLE_ARN`, `DOCS_PREVIEW_ROLE_ARN`, `DOCS_BUCKET`, `DOCS_DISTRIBUTION_ID` |
+| `publish-site.yml` | Between releases: lists the site files a push to `develop` changed, waits for the approval of the `site-release` environment, then pushes one site-files-only commit to the branch `site`. See "Publishing the site between releases". | `paths-file`, `environment`; secrets `RELEASE_BOT_APP_ID`, `RELEASE_BOT_PRIVATE_KEY` |
+| `site-guard.yml` | A job in the caller's Docs workflow: refuses a push to `site` that changes a file that is not a site path, unless it is the move of a release. | `paths-file`, `tags-glob`, `runner` |
+| `site-move.yml` | A job in the caller's release workflow: moves `site` to the tagged commit (a fast-forward, or a merge commit that has the tag's tree). | secrets `RELEASE_BOT_APP_ID`, `RELEASE_BOT_PRIVATE_KEY` |
 | `release-publish.yml` | Tag checks, release notes check, SHA-512 sums, GPG signatures checked against the committed public key, SBOM, attestations, optional project verification, GitHub Release, fast-forward of `main`. | `artifact-pattern`, `generate-sbom`, `public-key`, `verify-script`, `pre-release-script`, `spdx-sbom`, `cyclonedx-sbom`, `notes-script`, `draft`, `title` |
 | `zizmor.yml` | Workflow static analysis, at the version the caller pins in `ci/requirements-zizmor.txt` (or this repository's, without the file). | `min-severity`, `requirements-file`, `runner` |
 | `dependabot-auto-merge.yml` | Enable auto-merge when every dependency a Dependabot pull request updates is a minor or patch bump in an allowed ecosystem (a grouped pull request with one major waits for a person). | `ecosystems`, `merge-method` (empty for a branch with a merge queue), `runner`, secret `MERGE_QUEUE_TOKEN` |
 
 ## Runners
 
-`policy.yml`, `codeql.yml`, `zizmor.yml`, `docs.yml`, `docs-deploy.yml`, `docs-deploy-aws.yml` and
+`policy.yml`, `codeql.yml`, `zizmor.yml`, `docs.yml`, `docs-deploy.yml`, `docs-deploy-aws.yml`, `site-guard.yml` and
 `dependabot-auto-merge.yml` take an optional `runner` input: a JSON array of runner labels, default `["ubuntu-24.04"]`.
 Every job of the workflow uses it as `runs-on: ${{ fromJSON(inputs.runner) }}`, including the preview removal of
 `docs-deploy-aws.yml`. A caller that does not pass it gets the hosted `ubuntu-24.04` job it always had. `build.yml` takes
-a `runner` per leg, and `release-publish.yml` has no such input: it runs on hosted `ubuntu-24.04`.
+a `runner` per leg, and `release-publish.yml`, `publish-site.yml` and `site-move.yml` have no such input: they hold the release bot's key and run on hosted
+`ubuntu-24.04`.
 
 ```yaml
 jobs:
@@ -166,6 +170,38 @@ jobs:
 ```
 
 On a push to `main`, `github.event.pull_request.number` is empty and `preview` is false, so it is ignored.
+
+## Publishing the site between releases
+
+A product site that is deployed by `docs-deploy-aws.yml` from the branch `site` is published two ways, and both use the same three
+reusable workflows, so every repository does it the same way. Virtual Serial Studio was the first to; its `docs/ci.md` has the
+long form.
+
+- A **release** moves `site` to the tag (`site-move.yml`, a job of the caller's `release.yml`, after the jobs that make the release's
+  own files). The live site describes the latest release.
+- A **site-only change** goes live between releases without a release and without the application CI. A push to `develop` that
+  changes a site path starts `publish-site.yml`: its `plan` job writes the site files that differ from `site` into the job summary, and
+  its `release` job waits for the approval of the environment `site-release`, then makes one commit on top of `site` that holds those
+  files (the tree of `site` with each site file replaced by its version at the pushed commit) and pushes it with the release bot's App
+  token. The push is never forced. Application code, build files, workflows and the changelog reach `site` only with a release.
+
+`site-guard.yml` is a job of the caller's `docs.yml`, which the deploy job `needs`: a push to `site` that changes any file that is not a
+site path fails there and is not deployed, unless the tree of the new tip is the tree of a `v*` tag (the move of a release) or the push
+creates the branch.
+
+**What a repository adds.** `tools/docs/site_paths.json`, the one list of what the site is made of (`{"comment": "...", "paths":
+["docs/**", "mkdocs.yml", ...]}`; `*` stays within a folder name, `**` crosses folders). A caller `publish-site.yml` that runs on
+`push` to `develop` with `paths:` set to the same list, and on `workflow_dispatch`, with `concurrency: { group: publish-site,
+cancel-in-progress: false }`, and calls `publish-site.yml` with `secrets:` `RELEASE_BOT_APP_ID` and `RELEASE_BOT_PRIVATE_KEY`. The
+`guard` job in `docs.yml` and the `site` job in `release.yml`. The repository also checks, in its own tests, that the `paths:` of the caller
+is the list in the file: GitHub does not let a workflow read a file for its trigger.
+
+**What the owner adds.** The environment `site-release` with the owner as a required reviewer (without a reviewer it does not wait), the
+branch `site` (the first release creates it), and a ruleset that lets the release bot, and nothing else, create or move `site` with no
+deletion and no force push.
+
+`scripts/publish_site.py` is the tool behind it (`plan`, `build` and `guard`; the standard library and git only), tested in
+`scripts/tests/test_publish_site.py` with temporary repositories.
 
 ## Planner and aggregator
 

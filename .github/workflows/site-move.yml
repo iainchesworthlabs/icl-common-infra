@@ -1,0 +1,88 @@
+name: Move the site branch
+
+# Reusable. For the caller's release workflow: moves the branch `site` to the tagged commit after the release is published
+# (docs/using.md, "Publishing the site between releases"). The caller's Docs workflow deploys on that push. Run it as a job
+# of a workflow that runs on a tag, after the jobs that make the release's files, such as the update feed, so that the site is
+# built with them:
+#
+#   site:
+#     needs: [publish]
+#     if: ${{ !cancelled() && github.ref_type == 'tag' && needs.publish.result == 'success' }}
+#     permissions: {}
+#     uses: iainchesworthlabs/icl-common-infra/.github/workflows/site-move.yml@<sha> # v0.1.N
+#     secrets: { RELEASE_BOT_APP_ID: ..., RELEASE_BOT_PRIVATE_KEY: ... }
+#
+# The move is always a fast-forward (force=false). It asks the compare API how the tag stands to `site`:
+#
+#   - no branch: it is created at the tagged commit;
+#   - ahead or identical: nothing was published in between, and `site` moves to the tagged commit;
+#   - anything else (diverged), which happens after publish-site.yml put site-only commits on `site`: a merge commit with the
+#     tree of the tagged commit and with `site` and the tag as parents, made through the API, and `site` moves to it;
+#   - behind: `site` is already past the tag (a re-run of an old release), so it is left alone.
+#
+# The push is made with the release bot's App token, because a push made with GITHUB_TOKEN does not start workflows. site-guard.yml
+# accepts the merge commit because its tree is the tree of a tag.
+
+on:
+  workflow_call:
+    secrets:
+      RELEASE_BOT_APP_ID:
+        description: The id of the release bot's GitHub App.
+        required: false
+      RELEASE_BOT_PRIVATE_KEY:
+        description: The private key of the release bot's GitHub App.
+        required: false
+
+permissions: {}
+
+jobs:
+  move:
+    name: Move the site branch
+    if: ${{ github.ref_type == 'tag' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - name: Create a token for the release bot
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.RELEASE_BOT_APP_ID }}
+          private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
+          permission-contents: write
+
+      - name: Move the site branch
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          # force=false on every move: the branch only ever moves forward.
+          if ! site_sha=$(gh api "repos/$REPO/git/ref/heads/site" --jq .object.sha 2>/dev/null); then
+            gh api --method POST "repos/$REPO/git/refs" -f ref="refs/heads/site" -f sha="$GITHUB_SHA"
+            echo "The site branch was created at $GITHUB_SHA. The Docs workflow publishes the site from it." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          status=$(gh api "repos/$REPO/compare/$site_sha...$GITHUB_SHA" --jq .status)
+          case "$status" in
+            ahead | identical)
+              gh api --method PATCH "repos/$REPO/git/refs/heads/site" -f sha="$GITHUB_SHA" -F force=false
+              echo "The site branch is now at $GITHUB_SHA. The Docs workflow publishes the site from it." >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            behind)
+              # The tagged commit is already in the history of site, so site is past this tag (a re-run of an old tag).
+              # A merge that has the tag's tree would put older files over newer ones.
+              echo "::warning::The site branch ($site_sha) is already past $TAG, so it was not moved."
+              echo "The site branch is at $site_sha, which already contains $TAG, so it was not moved." >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            *)
+              tree=$(gh api "repos/$REPO/git/commits/$GITHUB_SHA" --jq .tree.sha)
+              merge=$(gh api --method POST "repos/$REPO/git/commits" \
+                -f message="Publish the site from $TAG" -f tree="$tree" \
+                -f "parents[]=$site_sha" -f "parents[]=$GITHUB_SHA" --jq .sha)
+              gh api --method PATCH "repos/$REPO/git/refs/heads/site" -f sha="$merge" -F force=false
+              echo "The site branch had commits that $TAG does not have (status $status). It is now at the merge commit $merge, which has the tree of $TAG. The Docs workflow publishes the site from it." >> "$GITHUB_STEP_SUMMARY"
+              ;;
+          esac
