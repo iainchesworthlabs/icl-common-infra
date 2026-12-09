@@ -1,0 +1,51 @@
+name: Site guard
+
+# Reusable. Checks a push to the branch `site` before the caller's Docs workflow deploys it (docs/using.md, "Publishing the
+# site between releases"). The rulesets decide who may push to `site`; this checks what the push changed.
+#
+# A push passes when every file it changed is a site path (the `paths-file` input), or when the tree of the new tip is the tree
+# of a tag that matches `tags-glob` (the move of a release), or when it creates the branch. Any other push fails the job and
+# lists the files that are not site paths. The job is skipped for every event but a push to `site`, so the caller's deploy job
+# `needs` it and tests its result (a job that needs a skipped job is skipped too):
+#
+#   if: ${{ always() && needs.build.result == 'success' && needs.guard.result == 'success'
+#           && github.event_name == 'push' && github.ref == 'refs/heads/site' }}
+
+on:
+  workflow_call:
+    inputs:
+      paths-file:
+        description: The list of site paths, relative to the repository root.
+        type: string
+        default: tools/docs/site_paths.json
+      tags-glob:
+        description: The tags whose trees count as the move of a release.
+        type: string
+        default: "v*"
+
+permissions: {}
+
+jobs:
+  guard:
+    name: Check what the push to site changed
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/site' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Check out, with the tags
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Check the changed files
+        uses: $/actions/publish-site
+        with:
+          command: guard
+          paths-file: ${{ inputs.paths-file }}
+          before: ${{ github.event.before }}
+          after: ${{ github.sha }}
+          tags-glob: ${{ inputs.tags-glob }}
