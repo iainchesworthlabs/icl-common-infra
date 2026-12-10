@@ -11,7 +11,7 @@ defines two jobs by name: `CI Status` (using the `ci-status` action) and
 |---|---|---|
 | `policy.yml` | Branch name, commit and PR text, preprocessor policy, action pinning, changelog fragment, vcpkg baseline in fork, REUSE. Runs on drafts. | `base-ref`, `runner`, `skip-changelog` |
 | `build.yml` | Build and test a list of legs with CMake presets. | `legs` (JSON, see the file header; a leg may set `timeout_minutes`, default the input), `timeout-minutes` |
-| `codeql.yml` | Nightly code scanning; opens a `nightly-analysis` issue on failure. | `languages` (JSON; an entry may name a CodeQL `queries` suite, or set `skip_qt` for a build that does not use Qt), `runner` |
+| `codeql.yml` | Nightly code scanning; opens a `nightly-analysis` issue on failure. | `languages` (JSON; an entry may name a CodeQL `queries` suite, set `skip_qt` for a build that does not use Qt, or name the Qt add-on modules it needs in `qt_modules`), `runner` |
 | `docs.yml` | `mkdocs build --strict`; uploads the Pages artifact when `upload: true`, and the plain site as an artifact when `site-artifact` is set. | `requirements`, `upload`, `site-artifact`, `runner` |
 | `docs-deploy.yml` | Publishes the Pages artifact from the same run. Needs `pages: write` and `id-token: write` on the calling job. | `runner` |
 | `docs-deploy-aws.yml` | Publishes the built site to S3 behind CloudFront by OIDC, or removes a pull request preview. Needs `contents: read`, `id-token: write` and `pull-requests: write` on the calling job. See "Docs on AWS". | `prefix`, `mode`, `artifact-name`, `preview`, `pr-number`, `region`, `site-url`, `production-ref`, `runner`; secrets `DOCS_ROLE_ARN`, `DOCS_PREVIEW_ROLE_ARN`, `DOCS_BUCKET`, `DOCS_DISTRIBUTION_ID` |
