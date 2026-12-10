@@ -5,7 +5,7 @@ name: CodeQL
 # blocks a merge and a required check cannot be left waiting by a path filter. A failed
 # analysis opens or updates one `nightly-analysis` issue.
 #
-# `languages` is a JSON array of {language, build_mode, preset, toolchain_script, vcpkg, queries, skip_qt}:
+# `languages` is a JSON array of {language, build_mode, preset, toolchain_script, vcpkg, queries, skip_qt, qt_modules}:
 #   language          cpp, python, javascript-typescript, java-kotlin, ...
 #   build_mode        none or manual (cpp is manual)
 #   preset            for manual cpp: the CMake preset to configure and build
@@ -13,6 +13,8 @@ name: CodeQL
 #   vcpkg             true to set up vcpkg before the build
 #   queries           query suite or packs, for example security-extended; empty for the default suite
 #   skip_qt           true to leave Qt out of a manual build whose preset does not use it
+#   qt_modules        space-separated Qt add-on modules the preset needs, for example qtmultimedia. Code that is
+#                     compiled only when a module is found is not analysed without it
 #
 # A manual build also installs the Qt kit named in .github/toolchain-versions.json, if there is one, unless the
 # entry sets skip_qt.
@@ -71,6 +73,8 @@ jobs:
       - name: Set up Qt
         if: matrix.build_mode == 'manual' && matrix.skip_qt != true
         uses: $/actions/setup-qt
+        with:
+          modules: ${{ matrix.qt_modules }}
 
       - name: Set up vcpkg
         if: matrix.vcpkg == true

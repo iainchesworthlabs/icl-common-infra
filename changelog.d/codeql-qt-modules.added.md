@@ -1,0 +1,1 @@
+**`codeql.yml` can install Qt add-on modules.** A `languages` entry takes a new key, `qt_modules`, a space-separated list such as `qtmultimedia`, and the manual build installs Qt with them. Without it, code that is compiled only when a module is found was not analysed. With the key unset, the workflow works as before.
