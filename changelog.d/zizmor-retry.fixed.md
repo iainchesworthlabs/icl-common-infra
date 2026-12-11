@@ -1,0 +1,1 @@
+**`zizmor.yml` tries again when zizmor cannot finish.** A request to the GitHub API that is refused (a 403 from `/advisories`) made zizmor stop before it had audited anything, and the job failed. Such a run (exit status 1) is now tried up to three times, after 1 and 2 minutes. Findings still fail the job on the first run.

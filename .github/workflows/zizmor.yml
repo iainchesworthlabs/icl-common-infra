@@ -59,4 +59,14 @@ jobs:
             python3 -m pip install --quiet "zizmor==1.31.1"
           fi
           zizmor --version
-          zizmor --min-severity "$MIN_SEVERITY" --format plain .
+          # The online audits call the GitHub API, which now and then refuses a request (403 from
+          # /advisories); zizmor then exits 1 with "no audit was performed". Only that status is
+          # tried again: findings exit 11 to 14, and the first run that reports them fails the job.
+          for attempt in 1 2 3; do
+            status=0
+            zizmor --min-severity "$MIN_SEVERITY" --format plain . || status=$?
+            if [ "$status" -ne 1 ] || [ "$attempt" -eq 3 ]; then break; fi
+            echo "::warning title=zizmor::attempt $attempt of 3 did not complete; trying again"
+            sleep $(( attempt * 60 ))
+          done
+          exit "$status"

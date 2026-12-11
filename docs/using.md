@@ -19,7 +19,7 @@ defines two jobs by name: `CI Status` (using the `ci-status` action) and
 | `site-guard.yml` | A job in the caller's Docs workflow: refuses a push to `site` that changes a file that is not a site path, unless it is the move of a release. | `paths-file`, `tags-glob`, `runner` |
 | `site-move.yml` | A job in the caller's release workflow: moves `site` to the tagged commit (a fast-forward, or a merge commit that has the tag's tree). | secrets `RELEASE_BOT_APP_ID`, `RELEASE_BOT_PRIVATE_KEY` |
 | `release-publish.yml` | Tag checks, release notes check, SHA-512 sums, GPG signatures checked against the committed public key, SBOM, attestations, optional project verification, GitHub Release, fast-forward of `main`. | `artifact-pattern`, `generate-sbom`, `public-key`, `verify-script`, `pre-release-script`, `spdx-sbom`, `cyclonedx-sbom`, `notes-script`, `draft`, `title` |
-| `zizmor.yml` | Workflow static analysis, at the version the caller pins in `ci/requirements-zizmor.txt` (or this repository's, without the file). | `min-severity`, `requirements-file`, `runner` |
+| `zizmor.yml` | Workflow static analysis, at the version the caller pins in `ci/requirements-zizmor.txt` (or this repository's, without the file). A run that zizmor could not complete (exit status 1, such as a refused GitHub API request) is tried up to three times; findings fail the job at once. | `min-severity`, `requirements-file`, `runner` |
 | `dependabot-auto-merge.yml` | Enable auto-merge when every dependency a Dependabot pull request updates is a minor or patch bump in an allowed ecosystem (a grouped pull request with one major waits for a person). | `ecosystems`, `merge-method` (empty for a branch with a merge queue), `runner`, secret `MERGE_QUEUE_TOKEN` |
 
 ## Runners
