@@ -167,17 +167,62 @@ fi
 
 if want environments; then
   note "== environments"
-  if [ -z "${OWNER_USER:-}" ]; then
-    fail "OWNER_USER is not set; cannot add the reviewer to the release environment"
-  else
-    uid="$(read_api "users/$OWNER_USER" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("id",""))' 2>/dev/null)"
-    if [ -z "$uid" ] && [ "$apply" -eq 1 ]; then
-      fail "could not look up user $OWNER_USER"
-    else
-      body="{\"reviewers\":[{\"type\":\"User\",\"id\":${uid:-0}}],\"prevent_self_review\":false}"
-      call PUT "repos/$repo/environments/release" "$body" || fail "release environment"
-    fi
-  fi
+  # Every environment of the effective settings: its required reviewers (logins, looked up here), then its ref policies.
+  # The default file gives `release` the owner as reviewer; a repository file replaces the list (an empty list means no
+  # reviewer, so the environment does not wait). "refs" is a list of {"name", "type"} with type "branch" or "tag"; when it
+  # is present the environment takes only those refs and any other policy is deleted, and when it is absent any ref
+  # may use the environment.
+  plan="$(OWNER="${OWNER_USER:-}" python3 - "$settings" "$repo" <<'PY'
+import json, os, subprocess, sys
+settings, repo = json.loads(sys.argv[1]), sys.argv[2]
+owner = os.environ["OWNER"]
+
+def gh(path):
+    r = subprocess.run(["gh", "api", path], capture_output=True, text=True)
+    return json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip() else None
+
+def emit(*parts):
+    print("\t".join(parts))
+
+for name, env in settings.get("environments", {}).items():
+    reviewers = []
+    for login in env.get("reviewers", []):
+        if login == "__OWNER_USER__":
+            login = owner
+        if not login:
+            emit("ERROR", f"{name}: OWNER_USER is not set; cannot add the owner as a reviewer")
+            break
+        user = gh(f"users/{login}")
+        if not user:
+            emit("ERROR", f"{name}: could not look up user {login}")
+            break
+        reviewers.append({"type": "User", "id": user["id"]})
+    else:
+        refs = env.get("refs")
+        body = {
+            "reviewers": reviewers,
+            "prevent_self_review": env.get("prevent_self_review", False),
+            "deployment_branch_policy": None if refs is None else {"protected_branches": False, "custom_branch_policies": True},
+        }
+        base = f"repos/{repo}/environments/{name}"
+        emit("PUT", base, name, json.dumps(body))
+        if refs is not None:
+            existing = (gh(f"{base}/deployment-branch-policies") or {}).get("branch_policies", [])
+            wanted = {(r["name"], r["type"]) for r in refs}
+            for policy in existing:
+                if (policy["name"], policy.get("type", "branch")) not in wanted:
+                    emit("DELETE", f"{base}/deployment-branch-policies/{policy['id']}", name)
+            have = {(p["name"], p.get("type", "branch")) for p in existing}
+            for ref in refs:
+                if (ref["name"], ref["type"]) not in have:
+                    emit("POST", f"{base}/deployment-branch-policies", name, json.dumps({"name": ref["name"], "type": ref["type"]}))
+PY
+)" || fail "environments"
+  while IFS=$'\t' read -r method path name body; do
+    [ -n "$method" ] || continue
+    if [ "$method" = ERROR ]; then fail "$path"; continue; fi
+    call "$method" "$path" "$body" || fail "environment ${name:-$path}"
+  done <<<"$plan"
 fi
 
 if want labels; then
