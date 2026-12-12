@@ -522,3 +522,24 @@ RELEASE_BOT_APP_ID=<id> OWNER_USER=iainchesworth admin/apply.sh --repo iainchesw
 The script reads `.github/repo-settings.json`, `.github/labels.json` and `.github/rulesets/`
 of the current directory when present, otherwise the defaults in `admin/`. It needs an
 admin-scoped token that the owner supplies when running it.
+
+### Environments
+
+The `environments` key of `repo-settings.json` lists the repository's environments. The defaults give `release` the owner
+as its one required reviewer. A repository file merges over that: a list replaces the default list, so `"reviewers": []`
+removes the reviewer and the environment does not wait. Each environment takes:
+
+- `reviewers`: GitHub logins, with `__OWNER_USER__` for the owner (the `OWNER_USER` variable is needed only then).
+- `prevent_self_review`: `false` when omitted.
+- `refs`: a list of `{ "name", "type" }`, with `type` `branch` or `tag`, and the name may use `*`. With the key, the
+  environment takes only those refs, a policy that is not listed is deleted, and one that is missing is created. Without
+  it, any ref may use the environment.
+
+```json
+"environments": {
+  "release": { "reviewers": [], "refs": [{ "name": "v*", "type": "tag" }] },
+  "site-release": { "reviewers": [], "refs": [{ "name": "develop", "type": "branch" }] }
+}
+```
+
+The script changes only the environments the file names, and it never deletes an environment.
