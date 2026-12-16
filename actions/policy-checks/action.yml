@@ -24,6 +24,11 @@ inputs:
   pr-body:
     description: Pull request body.
     default: ""
+  pr-author:
+    description: >-
+      Login of the pull request's author. For dependabot[bot] the body may name a tool or assistant, because
+      it quotes the release notes of the updated packages; no other text is relaxed.
+    default: ""
   no-changelog:
     description: "true when the pull request carries the no-changelog label."
     default: "false"
@@ -51,6 +56,7 @@ runs:
         BRANCH_NAME: ${{ inputs.branch-name }}
         PR_TITLE: ${{ inputs.pr-title }}
         PR_BODY: ${{ inputs.pr-body }}
+        PR_AUTHOR: ${{ inputs.pr-author }}
         NO_CHANGELOG: ${{ inputs.no-changelog }}
         SKIP_CHANGELOG: ${{ inputs.skip-changelog }}
         REUSE_VERSION: ${{ inputs.reuse-version }}
@@ -93,8 +99,9 @@ runs:
 
         if [ -n "$PR_TITLE" ]; then
           printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr-body.txt"
-          run_check "pull request text" "python3 scripts/check_text_policy.py text --title ... --body-file ..." \
-            python3 "$SCRIPTS/check_text_policy.py" text --title "$PR_TITLE" --body-file "$RUNNER_TEMP/pr-body.txt"
+          run_check "pull request text" "python3 scripts/check_text_policy.py text --title ... --body-file ... --pr-author ..." \
+            python3 "$SCRIPTS/check_text_policy.py" text --title "$PR_TITLE" --body-file "$RUNNER_TEMP/pr-body.txt" \
+            --pr-author "$PR_AUTHOR"
         fi
 
         run_check "committed files text" "python3 scripts/check_text_policy.py files" \

@@ -57,5 +57,6 @@ jobs:
           branch-name: ${{ github.head_ref }}
           pr-title: ${{ github.event.pull_request.title }}
           pr-body: ${{ github.event.pull_request.body }}
+          pr-author: ${{ github.event.pull_request.user.login }}
           no-changelog: ${{ contains(github.event.pull_request.labels.*.name, 'no-changelog') }}
           skip-changelog: ${{ inputs.skip-changelog == 'true' || startsWith(github.head_ref, 'dependabot/') || startsWith(github.head_ref, 'release/') || github.event_name == 'merge_group' }}

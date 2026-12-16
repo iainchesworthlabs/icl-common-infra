@@ -7,9 +7,14 @@ statements that name a tool, and tool or assistant names, in commit messages, pu
 titles and bodies, and committed files.
 
     check_text_policy.py commits <base>..<head>     # every commit message in the range
-    check_text_policy.py text --title T --body-file F   # a pull request
+    check_text_policy.py text --title T --body-file F [--pr-author LOGIN]   # a pull request
     check_text_policy.py message-file <path>        # a commit-msg hook argument
     check_text_policy.py files [paths...]           # committed files (authorship lines only)
+
+A pull request opened by dependabot[bot] (--pr-author) may name a tool or assistant in its body, which
+quotes the release notes of the updated packages, and those credit tools such as Copilot. Nothing
+else is relaxed: the title, the attribution lines, the trailers and every other author are checked
+as before.
 
 Exit status 0 when clean, 1 when something is flagged.
 """
@@ -41,6 +46,9 @@ GENERATED = "'generated with/by' line"
 DEPENDABOT_COAUTHOR = re.compile(
     r"^co-authored-by:\s*dependabot\[bot\]\s*<49699333\+dependabot\[bot\]@users\.noreply\.github\.com>\s*$",
     re.I | re.M)
+# The login GitHub reports as the author of a Dependabot pull request. A branch name is not used for this: anyone who can
+# push can name a branch dependabot/..., and nobody but GitHub can open a pull request as this account.
+DEPENDABOT_LOGIN = "dependabot[bot]"
 # Committed test fixtures hold the strings this check looks for.
 FILE_SKIP_NAMES = {"check_text_policy.py"}
 FILE_SKIP_DIRS = {"tests"}
@@ -61,12 +69,14 @@ def check_file_text(text: str) -> list[tuple[int, str]]:
     return found
 
 
-def check_message(text: str, where: str) -> list[str]:
+def check_message(text: str, where: str, allow_tool_names: bool = False) -> list[str]:
+    """Problems in a commit message, title or body. allow_tool_names skips the tool-name check only: it is for
+    text that quotes someone else's release notes."""
     problems = []
     for pattern, label in ATTRIBUTION_LINES:
         if pattern.search(text):
             problems.append(f"{where}: {label}")
-    m = TOOL_NAMES.search(text)
+    m = None if allow_tool_names else TOOL_NAMES.search(text)
     if m:
         problems.append(f"{where}: tool or assistant name '{m.group(0)}'")
     # Trailers: the final paragraph, when every line looks like "Key: value". This is git's rule, and it applies to
@@ -103,6 +113,7 @@ def main(argv=None) -> int:
     p = sub.add_parser("text")
     p.add_argument("--title", default="")
     p.add_argument("--body-file")
+    p.add_argument("--pr-author", default="", help="login of the pull request's author")
     p = sub.add_parser("message-file")
     p.add_argument("path")
     p = sub.add_parser("files")
@@ -116,7 +127,7 @@ def main(argv=None) -> int:
     elif args.cmd == "text":
         body = Path(args.body_file).read_text(encoding="utf-8") if args.body_file else ""
         problems += check_message(args.title, "pull request title")
-        problems += check_message(body, "pull request body")
+        problems += check_message(body, "pull request body", allow_tool_names=args.pr_author == DEPENDABOT_LOGIN)
     elif args.cmd == "message-file":
         lines = [ln for ln in Path(args.path).read_text(encoding="utf-8").splitlines() if not ln.startswith("#")]
         problems += check_message("\n".join(lines), "commit message")
