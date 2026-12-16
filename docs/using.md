@@ -405,6 +405,12 @@ The text check follows git: a final paragraph made only of `Word: value` lines i
 `Signed-off-by` is allowed. The rule applies to pull request bodies as well, because the squash merge uses the body as
 the commit message. A `Word: value` line anywhere else is fine. To end a body with such a line, put a sentence after it.
 
+The body of a pull request opened by `dependabot[bot]` may name a tool or assistant (Copilot, Claude and the like),
+because it quotes the release notes of the updated packages, which credit them. The check reads the author's login from
+`github.event.pull_request.user.login`, not the branch name, which anyone who can push could copy. Nothing else is
+relaxed: the title, "generated with" lines, trailers and the robot emoji are still rejected in a Dependabot body, and
+every other author is checked as before.
+
 ## Local checks
 
 ```bash

@@ -44,6 +44,37 @@ class TextPolicy(unittest.TestCase):
                              capture_output=True, text=True)
         return [] if out.returncode == 0 else [out.stdout + out.stderr]
 
+    @staticmethod
+    def _pr_text(title, body, author):
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            body_file = Path(tmp) / "body.txt"
+            body_file.write_text(body, encoding="utf-8")
+            out = subprocess.run([sys.executable, str(Path(text.__file__)), "text", "--title", title,
+                                  "--body-file", str(body_file), "--pr-author", author],
+                                 capture_output=True, text=True)
+        return out.returncode, out.stdout + out.stderr
+
+    def test_dependabot_body_may_quote_a_tool_name_in_release_notes(self):
+        notes = "Bumps a from 1 to 2.\n\n- Fix by @brunoborges with @Copilot in a/b#1\n\nThe change is small."
+        self.assertEqual(self._pr_text("Bump a from 1 to 2", notes, "dependabot[bot]")[0], 0)
+
+    def test_the_relaxation_is_for_dependabot_and_the_body_only(self):
+        notes = "Bumps a.\n\n- Fix with @Copilot in a/b#1\n\nThe change is small."
+        # Any other author, and a branch that is merely called dependabot/..., is checked as before.
+        for author in ("", "someone", "dependabot", "app/dependabot", "dependabot[bot]x"):
+            self.assertEqual(self._pr_text("Bump a", notes, author)[0], 1, author)
+        # The title is not relaxed.
+        self.assertEqual(self._pr_text("Bump a with Copilot", "Bumps a.", "dependabot[bot]")[0], 1)
+
+    def test_dependabot_body_is_still_checked_for_attribution_and_trailers(self):
+        for body in ("Bumps a.\n\nGenerated with Copilot",
+                     "Bumps a.\n\nCo-authored-by: Copilot <c@c.c>",
+                     "Bumps a.\n\nReviewed-by: X <x@y.z>",
+                     "Bumps a. \U0001F916"):
+            code, output = self._pr_text("Bump a", body, "dependabot[bot]")
+            self.assertEqual(code, 1, body)
+
     def test_other_trailer_rejected(self):
         problems = text.check_message("Fix\n\nBody.\n\nReviewed-by: X <x@y.z>", "m")
         self.assertTrue(any("not allowed" in p for p in problems))
