@@ -16,6 +16,10 @@ quotes the release notes of the updated packages, and those credit tools such as
 else is relaxed: the title, the attribution lines, the trailers and every other author are checked
 as before.
 
+HTML comments (<!-- ... -->) in a pull request body are not checked: GitHub does not show them, and tools
+put hidden markers there. A comment with no closing --> is checked as ordinary text. Titles and commit messages
+are checked in full, because nothing hides a comment there.
+
 Exit status 0 when clean, 1 when something is flagged.
 """
 
@@ -49,6 +53,7 @@ DEPENDABOT_COAUTHOR = re.compile(
 # The login GitHub reports as the author of a Dependabot pull request. A branch name is not used for this: anyone who can
 # push can name a branch dependabot/..., and nobody but GitHub can open a pull request as this account.
 DEPENDABOT_LOGIN = "dependabot[bot]"
+HTML_COMMENT = re.compile(r"<!--.*?-->", re.S)
 # Committed test fixtures hold the strings this check looks for.
 FILE_SKIP_NAMES = {"check_text_policy.py"}
 FILE_SKIP_DIRS = {"tests"}
@@ -94,6 +99,12 @@ def check_message(text: str, where: str, allow_tool_names: bool = False) -> list
     return problems
 
 
+def strip_html_comments(text: str) -> str:
+    """Remove closed HTML comments, keeping their line breaks so paragraphs and the trailer block stay where they
+    were."""
+    return HTML_COMMENT.sub(lambda m: "\n" * m.group(0).count("\n"), text)
+
+
 def commits_in_range(rng: str) -> list[tuple[str, str]]:
     out = subprocess.run(["git", "log", "--format=%H%x00%B%x01", rng], capture_output=True, text=True, check=True)
     commits = []
@@ -126,6 +137,7 @@ def main(argv=None) -> int:
             problems += check_message(DEPENDABOT_COAUTHOR.sub("", body), f"commit {sha[:10]}")
     elif args.cmd == "text":
         body = Path(args.body_file).read_text(encoding="utf-8") if args.body_file else ""
+        body = strip_html_comments(body)
         problems += check_message(args.title, "pull request title")
         problems += check_message(body, "pull request body", allow_tool_names=args.pr_author == DEPENDABOT_LOGIN)
     elif args.cmd == "message-file":
