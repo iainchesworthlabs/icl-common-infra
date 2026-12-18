@@ -93,6 +93,20 @@ class TextPolicy(unittest.TestCase):
     def test_strip_html_comments_keeps_line_breaks(self):
         self.assertEqual(text.strip_html_comments("a\n<!-- x\ny -->\nb"), "a\n\n\nb")
 
+    def test_changelog_footer_allowed(self):
+        self.assertEqual(text.check_message("Fix\n\nBody.\n\nChangelog: changelog.d/a.fixed.md", "m"), [])
+        self.assertEqual(text.check_message("Fix\n\nBody.\n\nchangelog: changelog.d/a.fixed.md", "m"), [])
+        self.assertEqual(
+            text.check_message("Fix\n\nBody.\n\nChangelog: changelog.d/a.fixed.md\nSigned-off-by: A B <a@b.c>", "m"), [])
+
+    def test_changelog_footer_allowed_in_a_pull_request_body(self):
+        self.assertEqual(self._pr_text("Fix a", "Fixes a.\n\nChangelog: changelog.d/a.fixed.md.", "")[0], 0)
+
+    def test_changelog_footer_does_not_let_other_trailers_through(self):
+        problems = text.check_message("Fix\n\nBody.\n\nChangelog: changelog.d/a.fixed.md\nReviewed-by: X <x@y.z>", "m")
+        self.assertEqual(len(problems), 1)
+        self.assertIn("'Reviewed-by' is not allowed", problems[0])
+
     def test_other_trailer_rejected(self):
         problems = text.check_message("Fix\n\nBody.\n\nReviewed-by: X <x@y.z>", "m")
         self.assertTrue(any("not allowed" in p for p in problems))

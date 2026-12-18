@@ -1,0 +1,1 @@
+**The policy check accepts a `Changelog:` footer.** A last line such as `Changelog: changelog.d/x.fixed.md` in a pull request body or commit message is no longer read as a disallowed trailer. Every other trailer except `Signed-off-by` is still rejected. Callers of `policy.yml` and `actions/policy-checks` get this with no change.
