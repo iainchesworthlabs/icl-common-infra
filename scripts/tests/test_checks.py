@@ -75,6 +75,24 @@ class TextPolicy(unittest.TestCase):
             code, output = self._pr_text("Bump a", body, "dependabot[bot]")
             self.assertEqual(code, 1, body)
 
+    def test_html_comments_in_a_pr_body_are_not_checked(self):
+        marker = '<!-- tool-attribution: {"app":"claude"} -->'
+        self.assertEqual(self._pr_text("Fix a", f"{marker}\nFixes a.\n\nMore text.", "")[0], 0)
+        multiline = "Fixes a.\n\n<!--\nGenerated with Copilot\nCo-authored-by: X <x@y.z>\n-->\n\nMore text."
+        self.assertEqual(self._pr_text("Fix a", multiline, "")[0], 0)
+
+    def test_text_outside_html_comments_is_still_checked(self):
+        for body in ("<!-- marker -->\nFixed with Claude.",
+                     "Fixes a. <!-- marker --> Generated with a tool.",
+                     "<!-- never closed\nFixed with Claude.",
+                     "Fixes a.\n\n<!-- marker -->\nReviewed-by: X <x@y.z>"):
+            self.assertEqual(self._pr_text("Fix a", body, "")[0], 1, body)
+        # The title is not stripped.
+        self.assertEqual(self._pr_text("Fix a <!-- claude -->", "Fixes a.", "")[0], 1)
+
+    def test_strip_html_comments_keeps_line_breaks(self):
+        self.assertEqual(text.strip_html_comments("a\n<!-- x\ny -->\nb"), "a\n\n\nb")
+
     def test_other_trailer_rejected(self):
         problems = text.check_message("Fix\n\nBody.\n\nReviewed-by: X <x@y.z>", "m")
         self.assertTrue(any("not allowed" in p for p in problems))
