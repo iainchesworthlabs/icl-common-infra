@@ -136,7 +136,10 @@ def main(argv=None) -> int:
     problems: list[str] = []
     if args.cmd == "commits":
         for sha, body in commits_in_range(args.range):
-            problems += check_message(DEPENDABOT_COAUTHOR.sub("", body), f"commit {sha[:10]}")
+            # The squash commit of a Dependabot pull request carries the pull request body, which quotes release
+            # notes, and GitHub adds Dependabot's co-author line to it. That line marks the commit.
+            problems += check_message(DEPENDABOT_COAUTHOR.sub("", body), f"commit {sha[:10]}",
+                                      allow_tool_names=bool(DEPENDABOT_COAUTHOR.search(body)))
     elif args.cmd == "text":
         body = Path(args.body_file).read_text(encoding="utf-8") if args.body_file else ""
         body = strip_html_comments(body)

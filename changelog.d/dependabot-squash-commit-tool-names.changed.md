@@ -1,0 +1,1 @@
+**A Dependabot squash commit may name a tool.** The policy check no longer rejects a tool or assistant name such as Copilot in a commit that carries Dependabot's co-author line, which is the squash commit the merge queue makes from a Dependabot pull request whose body quotes release notes. Attribution lines and trailers, and every other commit, are checked as before.
