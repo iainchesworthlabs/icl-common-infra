@@ -5,7 +5,8 @@ set -euo pipefail
 # The Linux packages that jurplel/install-qt-action installs by itself (its `install-deps` input), with the
 # same package cache and retry as actions/setup-gcc: the action's own `sudo apt-get update && sudo apt-get
 # install` has no retry, and failed a run with exit code 100 when the Ubuntu mirror was down. The list is the
-# one in that action's src/main.ts at the pinned version, plus libxcb-cursor0 for Qt 6.5 and later.
+# one in that action's src/main.ts at the pinned version, plus libxcb-cursor0 for Qt 6.5 and later, and libva2
+# and libva-drm2, which libQt6Multimedia links from 6.12.1.
 # Run by actions/setup-qt with sudo on an Ubuntu runner; setup-qt then passes install-deps: false.
 #
 
@@ -80,10 +81,13 @@ PACKAGES=(
     libxkbcommon-x11-0
     libxcb-xkb-dev
     libxcb-cursor0
+    libva2
+    libva-drm2
 )
 
 echo "==> Installing the Qt runtime packages"
-if ! install_from_cache; then
+# A cache saved before a package joined the list installs without it, so the list is checked as well.
+if ! install_from_cache || ! dpkg -s "${PACKAGES[@]}" >/dev/null 2>&1; then
     apt_retry "${PACKAGES[@]}"
     save_to_cache
 fi

@@ -296,3 +296,34 @@ class InstallFromCacheWithRealApt(unittest.TestCase):
             out = self.run_function(tmp, newer)
             self.assertIn("rc=0", out)
             self.assertEqual(self.installed(), "2.0", out)
+
+
+@unittest.skipUnless(BASH, "needs bash")
+class QtPackageList(unittest.TestCase):
+    """A cache saved before a package joined PACKAGES installs cleanly but leaves the new package out. The script then has
+    to go to the network, or the job fails later at the link or at run time."""
+
+    def run_tail(self, cache_exit: int, dpkg_exit: int) -> list[str]:
+        text = (ROOT / "actions/setup-qt/install-deps.sh").read_text(encoding="utf-8")
+        tail = text[text.index("PACKAGES=("):]
+        stubs = (
+            f"install_from_cache() {{ return {cache_exit}; }}\n"
+            f"dpkg() {{ return {dpkg_exit}; }}\n"
+            "apt_retry() { printf '%s\\n' \"$@\"; }\n"
+            "save_to_cache() { :; }\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            script_file = Path(tmp) / "tail.sh"
+            script_file.write_text("set -euo pipefail\n" + stubs + tail)
+            done = subprocess.run([BASH, script_file.as_posix()], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout.splitlines()[1:]
+
+    def test_a_cache_without_every_package_goes_to_the_network(self):
+        self.assertIn("libva2", self.run_tail(cache_exit=0, dpkg_exit=1))
+
+    def test_a_cache_with_every_package_does_not(self):
+        self.assertEqual(self.run_tail(cache_exit=0, dpkg_exit=0), [])
+
+    def test_no_cache_goes_to_the_network(self):
+        self.assertIn("libva-drm2", self.run_tail(cache_exit=1, dpkg_exit=1))
