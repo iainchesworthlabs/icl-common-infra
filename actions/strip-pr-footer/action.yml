@@ -1,0 +1,22 @@
+name: Strip the pull request footer
+description: >-
+  Removes the attribution lines that Claude Code adds to a pull request body
+  (scripts/strip_pr_footer.py lists them). Needs no checkout, and a token with
+  pull-requests: write.
+
+inputs:
+  number:
+    description: Number of the pull request.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Strip the attribution lines
+      shell: bash
+      env:
+        SCRIPTS: ${{ github.action_path }}/../../scripts
+        GH_TOKEN: ${{ github.token }}
+        REPO: ${{ github.repository }}
+        NUMBER: ${{ inputs.number }}
+      run: python3 "$SCRIPTS/strip_pr_footer.py" --repo "$REPO" --number "$NUMBER"

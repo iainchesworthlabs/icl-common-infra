@@ -21,11 +21,12 @@ defines two jobs by name: `CI Status` (using the `ci-status` action) and
 | `release-publish.yml` | Tag checks, release notes check, SHA-512 sums, GPG signatures checked against the committed public key, SBOM, attestations, optional project verification, GitHub Release, fast-forward of `main`. | `artifact-pattern`, `generate-sbom`, `public-key`, `verify-script`, `pre-release-script`, `spdx-sbom`, `cyclonedx-sbom`, `notes-script`, `draft`, `title` |
 | `zizmor.yml` | Workflow static analysis, at the version the caller pins in `ci/requirements-zizmor.txt` (or this repository's, without the file). A run that zizmor could not complete (exit status 1, such as a refused GitHub API request) is tried up to three times; findings fail the job at once. | `min-severity`, `requirements-file`, `runner` |
 | `dependabot-auto-merge.yml` | Enable auto-merge when every dependency a Dependabot pull request updates is a minor or patch bump in an allowed ecosystem (a grouped pull request with one major waits for a person). | `ecosystems`, `merge-method` (empty for a branch with a merge queue), `runner`, secret `MERGE_QUEUE_TOKEN` |
+| `strip-pr-footer.yml` | Removes the attribution lines that Claude Code on the web adds to a pull request body. Needs `pull-requests: write` on the calling job. See "Attribution footers in pull requests". | `runner` |
 
 ## Runners
 
-`policy.yml`, `codeql.yml`, `zizmor.yml`, `docs.yml`, `docs-deploy.yml`, `docs-deploy-aws.yml`, `site-guard.yml` and
-`dependabot-auto-merge.yml` take an optional `runner` input: a JSON array of runner labels, default `["ubuntu-24.04"]`.
+`policy.yml`, `codeql.yml`, `zizmor.yml`, `docs.yml`, `docs-deploy.yml`, `docs-deploy-aws.yml`, `site-guard.yml`,
+`strip-pr-footer.yml` and `dependabot-auto-merge.yml` take an optional `runner` input: a JSON array of runner labels, default `["ubuntu-24.04"]`.
 Every job of the workflow uses it as `runs-on: ${{ fromJSON(inputs.runner) }}`, including the preview removal of
 `docs-deploy-aws.yml`. A caller that does not pass it gets the hosted `ubuntu-24.04` job it always had. `build.yml` takes
 a `runner` per leg, and `release-publish.yml`, `publish-site.yml` and `site-move.yml` have no such input: they hold the release bot's key and run on hosted
@@ -413,6 +414,32 @@ relaxed: the title, "generated with" lines, trailers and the robot emoji are sti
 every other author is checked as before. The same holds for the squash commit that the merge queue makes from such a
 pull request: it carries the body, and GitHub adds Dependabot's co-author line to it, so a commit with that exact line may
 name a tool. Attribution lines and trailers are still rejected in it.
+
+## Attribution footers in pull requests
+
+Claude Code on the web adds a footer to a pull request body each time it saves one, and the text check refuses it.
+`strip-pr-footer.yml` edits the body and removes the footer. It changes nothing else, and it does not touch commits or
+comments. Call it from a workflow of its own:
+
+```yaml
+on:
+  pull_request:
+    types: [opened, edited, reopened, ready_for_review]
+
+permissions: {}
+
+jobs:
+  strip:
+    permissions:
+      pull-requests: write
+    uses: iainchesworthlabs/icl-common-infra/.github/workflows/strip-pr-footer.yml@<sha>  # v0.1.N
+```
+
+The Policy job reads the body from the event that started its run, so the run that starts with the pull request still
+fails on the footer, and running that job again reads the same text. An edit made with the Actions token starts no new
+run. Open the pull request as a draft and mark it ready after the footer is gone: that starts the checks with the clean
+body. The next push does the same. A pull request from a fork or from Dependabot is skipped, because its token
+is read-only.
 
 ## Local checks
 

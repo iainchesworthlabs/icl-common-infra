@@ -22,6 +22,7 @@ ROUTABLE = (
     "docs.yml",
     "policy.yml",
     "site-guard.yml",
+    "strip-pr-footer.yml",
     "zizmor.yml",
 )
 # Reusable workflows that choose the runner some other way.
@@ -39,6 +40,7 @@ JOBS_WITH_A_RUNNER = {
     "docs.yml": 1,
     "policy.yml": 1,
     "site-guard.yml": 1,
+    "strip-pr-footer.yml": 1,
     "zizmor.yml": 1,
 }
 
