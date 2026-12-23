@@ -407,6 +407,12 @@ The text check follows git: a final paragraph made only of `Word: value` lines i
 squash merge uses the body as the commit message. A `Word: value` line anywhere else is fine. To end a body with any
 other such line, put a sentence after it.
 
+In a `pull_request` run the check reads the body from the API, as it is now, and not from the event. So after an edit
+of the body, re-run the failed Policy job; no push is needed. An edit starts no run by itself unless the caller lists the
+`edited` type. When the body cannot be read, the check warns and uses the body in the event. The title still comes from the
+event. A private repository needs `pull-requests: read` for the read, which `policy.yml` does not ask for, because a
+caller that does not grant it would fail to start.
+
 The body of a pull request opened by `dependabot[bot]` may name a tool or assistant (Copilot, Claude and the like),
 because it quotes the release notes of the updated packages, which credit them. The check reads the author's login from
 `github.event.pull_request.user.login`, not the branch name, which anyone who can push could copy. Nothing else is
@@ -435,11 +441,9 @@ jobs:
     uses: iainchesworthlabs/icl-common-infra/.github/workflows/strip-pr-footer.yml@<sha>  # v0.1.N
 ```
 
-The Policy job reads the body from the event that started its run, so the run that starts with the pull request still
-fails on the footer, and running that job again reads the same text. An edit made with the Actions token starts no new
-run. Open the pull request as a draft and mark it ready after the footer is gone: that starts the checks with the clean
-body. The next push does the same. A pull request from a fork or from Dependabot is skipped, because its token
-is read-only.
+The Policy job starts with the pull request, so it can read the body before the footer is gone and fail. An edit made with
+the Actions token starts no new run: re-run the failed job, which reads the body again. The next push, or marking a draft
+ready, does the same. A pull request from a fork or from Dependabot is skipped, because its token is read-only.
 
 ## Local checks
 

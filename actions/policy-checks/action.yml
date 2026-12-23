@@ -22,7 +22,9 @@ inputs:
     description: Pull request title. Empty skips the title check.
     default: ""
   pr-body:
-    description: Pull request body.
+    description: >-
+      Pull request body from the event. In a pull_request run the body is read from the API instead, as it is
+      now, and this one is checked only when that read fails.
     default: ""
   pr-author:
     description: >-
@@ -56,6 +58,7 @@ runs:
         BRANCH_NAME: ${{ inputs.branch-name }}
         PR_TITLE: ${{ inputs.pr-title }}
         PR_BODY: ${{ inputs.pr-body }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
         PR_AUTHOR: ${{ inputs.pr-author }}
         NO_CHANGELOG: ${{ inputs.no-changelog }}
         SKIP_CHANGELOG: ${{ inputs.skip-changelog }}
@@ -98,7 +101,7 @@ runs:
           python3 "$SCRIPTS/check_text_policy.py" commits "$BASE_REF..$HEAD_REF"
 
         if [ -n "$PR_TITLE" ]; then
-          printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr-body.txt"
+          bash "$SCRIPTS/current_pr_body.sh" "$GITHUB_REPOSITORY" "$PR_NUMBER" > "$RUNNER_TEMP/pr-body.txt"
           run_check "pull request text" "python3 scripts/check_text_policy.py text --title ... --body-file ... --pr-author ..." \
             python3 "$SCRIPTS/check_text_policy.py" text --title "$PR_TITLE" --body-file "$RUNNER_TEMP/pr-body.txt" \
             --pr-author "$PR_AUTHOR"
