@@ -32,6 +32,15 @@ class TextPolicy(unittest.TestCase):
             self.assertTrue(self._commit_problems(tmp, other))
         self.assertTrue(text.check_message(message, "m"))
 
+    def test_dependabot_squash_commit_may_quote_a_tool_name(self):
+        line = "Co-authored-by: dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>"
+        body = ("Bump a\n\nRelease notes: thanks to @Copilot for the fix.\n\n"
+                "Signed-off-by: dependabot[bot] <support@github.com>")
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(self._commit_problems(tmp, f"{body}\n{line}"), [])
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertTrue(self._commit_problems(tmp, body))
+
     @staticmethod
     def _commit_problems(tmp, message):
         import subprocess

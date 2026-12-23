@@ -409,7 +409,9 @@ The body of a pull request opened by `dependabot[bot]` may name a tool or assist
 because it quotes the release notes of the updated packages, which credit them. The check reads the author's login from
 `github.event.pull_request.user.login`, not the branch name, which anyone who can push could copy. Nothing else is
 relaxed: the title, "generated with" lines, trailers and the robot emoji are still rejected in a Dependabot body, and
-every other author is checked as before.
+every other author is checked as before. The same holds for the squash commit that the merge queue makes from such a
+pull request: it carries the body, and GitHub adds Dependabot's co-author line to it, so a commit with that exact line may
+name a tool. Attribution lines and trailers are still rejected in it.
 
 ## Local checks
 
