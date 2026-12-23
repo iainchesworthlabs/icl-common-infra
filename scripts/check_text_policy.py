@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Commit message and pull request text check.
 
-Flags trailers other than Signed-off-by (DCO) and Changelog, "generated with/by" lines, authorship
+Flags trailers other than Signed-off-by (DCO), Changelog and Checks, "generated with/by" lines, authorship
 statements that name a tool, and tool or assistant names, in commit messages, pull request
 titles and bodies, and committed files.
 
@@ -33,8 +33,9 @@ from pathlib import Path
 
 TRAILER = re.compile(r"^([A-Za-z][A-Za-z0-9-]*):\s+\S", re.MULTILINE)
 # Signed-off-by is the DCO sign-off. Changelog points a pull request at its changelog.d fragment, and is often the
-# last line of the body, so the squash commit carries it too.
-ALLOWED_TRAILERS = {"signed-off-by", "changelog"}
+# last line of the body, so the squash commit carries it too. Checks says which checks were run, and often ends a body in
+# the same way.
+ALLOWED_TRAILERS = {"signed-off-by", "changelog", "checks"}
 
 ATTRIBUTION_LINES = [
     (re.compile(r"co-authored-by\s*:", re.I), "Co-authored-by trailer"),
@@ -97,7 +98,7 @@ def check_message(text: str, where: str, allow_tool_names: bool = False) -> list
                 if key not in ALLOWED_TRAILERS:
                     problems.append(
                         f"{where}: the last paragraph is read as trailers and '{ln.split(':', 1)[0]}' is not allowed "
-                        "(only Signed-off-by and Changelog). Add a closing sentence after it, or reword the line.")
+                        "(only Signed-off-by, Changelog and Checks). Add a closing sentence after it, or reword the line.")
     return problems
 
 

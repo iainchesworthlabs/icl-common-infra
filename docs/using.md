@@ -402,8 +402,9 @@ built-in prefix has. A prefix the standard already uses, or a line that is not a
 ## Commit and pull request text
 
 The text check follows git: a final paragraph made only of `Word: value` lines is read as trailers, and only
-`Signed-off-by` is allowed. The rule applies to pull request bodies as well, because the squash merge uses the body as
-the commit message. A `Word: value` line anywhere else is fine. To end a body with such a line, put a sentence after it.
+`Signed-off-by`, `Changelog` and `Checks` are allowed. The rule applies to pull request bodies as well, because the
+squash merge uses the body as the commit message. A `Word: value` line anywhere else is fine. To end a body with any
+other such line, put a sentence after it.
 
 The body of a pull request opened by `dependabot[bot]` may name a tool or assistant (Copilot, Claude and the like),
 because it quotes the release notes of the updated packages, which credit them. The check reads the author's login from
