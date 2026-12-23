@@ -116,6 +116,19 @@ class TextPolicy(unittest.TestCase):
         self.assertEqual(len(problems), 1)
         self.assertIn("'Reviewed-by' is not allowed", problems[0])
 
+    def test_checks_footer_allowed(self):
+        for footer in ("Checks: `a.py` passes.", "checks: all pass", "Checks: all pass\nSigned-off-by: A B <a@b.c>"):
+            self.assertEqual(text.check_message(f"Fix\n\nBody.\n\n{footer}", "m"), [], footer)
+            self.assertEqual(self._pr_text("Fix a", f"Fixes a.\n\n{footer}", "")[0], 0, footer)
+
+    def test_checks_footer_does_not_let_other_lines_through(self):
+        problems = text.check_message("Fix\n\nBody.\n\nChecks: all pass\nReviewed-by: X <x@y.z>", "m")
+        self.assertEqual(len(problems), 1)
+        self.assertIn("'Reviewed-by' is not allowed", problems[0])
+        # Only the exact word is accepted, and the text after it is still checked.
+        self.assertTrue(text.check_message("Fix\n\nBody.\n\nCheck: all pass", "m"))
+        self.assertTrue(text.check_message("Fix\n\nBody.\n\nChecks: run by Claude", "m"))
+
     def test_other_trailer_rejected(self):
         problems = text.check_message("Fix\n\nBody.\n\nReviewed-by: X <x@y.z>", "m")
         self.assertTrue(any("not allowed" in p for p in problems))

@@ -1,0 +1,1 @@
+**The policy check accepts a `Checks:` footer.** A last paragraph such as `Checks: the unit tests pass.` in a pull request body or commit message is no longer read as a disallowed trailer. Every other trailer except `Signed-off-by` and `Changelog` is still rejected. Callers of `policy.yml` and `actions/policy-checks` get this with no change.
