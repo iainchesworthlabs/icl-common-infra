@@ -1,0 +1,36 @@
+name: Strip the pull request footer
+
+# Reusable. Removes the attribution lines that Claude Code on the web adds to a pull request body each
+# time it saves one. The caller runs it on `pull_request` with the types opened, edited, reopened and
+# ready_for_review (docs/using.md, "Attribution footers in pull requests").
+#
+# The job checks out nothing and runs no code from the pull request. An edit made with the Actions
+# token starts no new run, so this cannot loop.
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: JSON array of runner labels.
+        type: string
+        default: '["ubuntu-24.04"]'
+
+permissions: {}
+
+jobs:
+  strip:
+    name: Strip the footer
+    # The token is read-only for a fork and for Dependabot.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository
+      && github.actor != 'dependabot[bot]'
+      && github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ${{ fromJSON(inputs.runner) }}
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Strip the footer
+        uses: $/actions/strip-pr-footer
+        with:
+          number: ${{ github.event.pull_request.number }}

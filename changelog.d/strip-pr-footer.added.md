@@ -1,0 +1,1 @@
+**`strip-pr-footer.yml` removes tool attribution from pull request bodies.** A repository that calls it on `pull_request` no longer needs a person to delete the footer that Claude Code on the web adds each time it saves a body. The job needs `pull-requests: write`, checks out nothing and leaves every other line as it was.
