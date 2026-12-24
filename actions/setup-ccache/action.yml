@@ -36,8 +36,11 @@ runs:
           Linux)
             # A source another step added (apt.llvm.org) can be down; its failure must not stop ccache, which comes
             # from the Ubuntu archive. apt-get update still refreshes the other sources and exits 100.
-            sudo apt-get update -qq || echo "::warning title=apt-get::apt-get update failed for a source; installing ccache from the lists apt has"
-            sudo apt-get install -y -qq ccache ;;
+            # A job in a plain container is root and has no sudo.
+            as_root=(sudo)
+            if [ "$(id -u)" -eq 0 ]; then as_root=(); fi
+            "${as_root[@]}" apt-get update -qq || echo "::warning title=apt-get::apt-get update failed for a source; installing ccache from the lists apt has"
+            "${as_root[@]}" apt-get install -y -qq ccache ;;
           macOS)   brew install ccache ;;
           Windows) choco install ccache -y --no-progress ;;
         esac

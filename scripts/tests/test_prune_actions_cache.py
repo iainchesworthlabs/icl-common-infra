@@ -188,6 +188,28 @@ class Plan(unittest.TestCase):
         self.assertIn("| apt-debs:Linux-X64-llvm-23 | 2 |", done.stdout)  # the newest on develop and the one of the other branch
         self.assertIn("| apt-debs:Linux-X64-gcc-16 | 1 |", done.stdout)
 
+    def test_the_apt_package_caches_of_two_ubuntu_releases_do_not_supersede_each_other(self):
+        keys = {
+            "2204": "apt-debs-Linux-X64-gcc-16-ubuntu22.04-week-2026-51",
+            "2604-old": "apt-debs-Linux-X64-gcc-16-ubuntu26.04-week-2026-51",
+            "2604": "apt-debs-Linux-X64-gcc-16-ubuntu26.04-week-2026-52",
+            "2604-image": "apt-debs-Linux-X64-gcc-16-ubuntu26.04-20261122.23.1",
+        }
+        done = self.run_plan(
+            [
+                cache(1, keys["2204"], "refs/heads/develop", "2026-12-14T00:00:00Z"),
+                cache(2, keys["2604-old"], "refs/heads/develop", "2026-12-15T00:00:00Z"),
+                cache(3, keys["2604-image"], "refs/heads/develop", "2026-12-16T00:00:00Z"),
+                cache(4, keys["2604"], "refs/heads/develop", "2026-12-21T00:00:00Z"),
+            ],
+            ["refs/heads/develop"],
+            "--grace-minutes",
+            "0",
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(sorted(r[2] for r in self.dropped(done.stdout)), sorted([keys["2604-old"], keys["2604-image"]]))
+        self.assertIn("| apt-debs:Linux-X64-gcc-16-ubuntu22.04 | 1 |", done.stdout)
+
     def test_purge_prefix_goes_on_every_ref(self):
         done = self.run_plan(
             [

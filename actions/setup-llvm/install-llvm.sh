@@ -50,6 +50,8 @@ install_from_cache() {
 }
 
 # Keep the packages this script downloaded, for the next run. The action saves the directory only when .new exists.
+# Called between the download and the install: apt in the Ubuntu container images deletes its archive directory after
+# each install (/etc/apt/apt.conf.d/docker-clean), so afterwards there is nothing left to keep.
 save_to_cache() {
     [ -n "$DEB_DIR" ] || return 0
     mkdir -p "$DEB_DIR"
@@ -68,6 +70,7 @@ apt_retry() {
     # for it. The install then reads only the local cache. A normal download of GCC takes under a minute.
     until timeout 180 apt-get update && { [ "$#" -eq 0 ] || {
         timeout 150 apt-get install -y --download-only --no-install-recommends "$@" &&
+            save_to_cache &&
             apt-get install -y --no-install-recommends "$@"; }; }
     do
         echo "::warning title=apt-get::attempt $attempt of 4 failed"
@@ -185,7 +188,6 @@ else
 fi
 
 apt_retry "${PACKAGES[@]}"
-save_to_cache
 fi
 
 # Set up alternatives, then --set each one explicitly. --install alone is not
