@@ -1,0 +1,1 @@
+**`strip-footers.yml` removes tool attribution from issues, comments and reviews as well as pull request bodies.** One caller covers them all, and a text with nothing to remove takes no runner. The calling job needs `issues: write` and `pull-requests: write`. `strip-pr-footer.yml` stays as it was for a caller that wants pull request bodies only.

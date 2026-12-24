@@ -1,0 +1,27 @@
+name: Strip attribution footers (this repository)
+
+# Calls this repository's own reusable workflow of the same name. The reference is local, so a change
+# to it is tried on its own pull request before a consumer pins it. GitHub runs the issues and
+# issue_comment events from develop only, so a change is tried on those after the merge.
+
+on:
+  issues:
+    types: [opened, edited]
+  issue_comment: # zizmor: ignore[dangerous-triggers] checks out nothing; the text goes from the API to a script
+    types: [created, edited]
+  pull_request:
+    types: [opened, edited, reopened, ready_for_review]
+  pull_request_review:
+    types: [submitted, edited]
+  pull_request_review_comment:
+    types: [created, edited]
+
+permissions: {}
+
+jobs:
+  strip:
+    name: Strip the footer
+    permissions:
+      issues: write
+      pull-requests: write
+    uses: ./.github/workflows/strip-footers.yml

@@ -21,12 +21,13 @@ defines two jobs by name: `CI Status` (using the `ci-status` action) and
 | `release-publish.yml` | Tag checks, release notes check, SHA-512 sums, GPG signatures checked against the committed public key, SBOM, attestations, optional project verification, GitHub Release, fast-forward of `main`. | `artifact-pattern`, `generate-sbom`, `public-key`, `verify-script`, `pre-release-script`, `spdx-sbom`, `cyclonedx-sbom`, `notes-script`, `draft`, `title` |
 | `zizmor.yml` | Workflow static analysis, at the version the caller pins in `ci/requirements-zizmor.txt` (or this repository's, without the file). A run that zizmor could not complete (exit status 1, such as a refused GitHub API request) is tried up to three times; findings fail the job at once. | `min-severity`, `requirements-file`, `runner` |
 | `dependabot-auto-merge.yml` | Enable auto-merge when every dependency a Dependabot pull request updates is a minor or patch bump in an allowed ecosystem (a grouped pull request with one major waits for a person). | `ecosystems`, `merge-method` (empty for a branch with a merge queue), `runner`, secret `MERGE_QUEUE_TOKEN` |
-| `strip-pr-footer.yml` | Removes the attribution lines that Claude Code on the web adds to a pull request body. Needs `pull-requests: write` on the calling job. See "Attribution footers in pull requests". | `runner` |
+| `strip-pr-footer.yml` | Removes the attribution lines that Claude Code on the web adds to a pull request body. Needs `pull-requests: write` on the calling job. See "Attribution footers". | `runner` |
+| `strip-footers.yml` | The same for issues, comments and reviews too. Needs `issues: write` and `pull-requests: write` on the calling job. See "Attribution footers". | `runner` |
 
 ## Runners
 
 `policy.yml`, `codeql.yml`, `zizmor.yml`, `docs.yml`, `docs-deploy.yml`, `docs-deploy-aws.yml`, `site-guard.yml`,
-`strip-pr-footer.yml` and `dependabot-auto-merge.yml` take an optional `runner` input: a JSON array of runner labels, default `["ubuntu-24.04"]`.
+`strip-pr-footer.yml`, `strip-footers.yml` and `dependabot-auto-merge.yml` take an optional `runner` input: a JSON array of runner labels, default `["ubuntu-24.04"]`.
 Every job of the workflow uses it as `runs-on: ${{ fromJSON(inputs.runner) }}`, including the preview removal of
 `docs-deploy-aws.yml`. A caller that does not pass it gets the hosted `ubuntu-24.04` job it always had. `build.yml` takes
 a `runner` per leg, and `release-publish.yml`, `publish-site.yml` and `site-move.yml` have no such input: they hold the release bot's key and run on hosted
@@ -421,29 +422,47 @@ every other author is checked as before. The same holds for the squash commit th
 pull request: it carries the body, and GitHub adds Dependabot's co-author line to it, so a commit with that exact line may
 name a tool. Attribution lines and trailers are still rejected in it.
 
-## Attribution footers in pull requests
+## Attribution footers
 
-Claude Code on the web adds a footer to a pull request body each time it saves one, and the text check refuses it.
-`strip-pr-footer.yml` edits the body and removes the footer. It changes nothing else, and it does not touch commits or
-comments. Call it from a workflow of its own:
+Claude Code on the web adds a footer to each pull request body, issue, comment and review it saves, whatever the
+repository's settings say, and the text check refuses it in a pull request body. `strip-footers.yml` edits the text and
+removes the footer just after it is saved. Call it from a workflow of its own, `.github/workflows/strip-footers.yml`:
 
 ```yaml
 on:
+  issues:
+    types: [opened, edited]
+  issue_comment: # zizmor: ignore[dangerous-triggers] checks out nothing; the text goes from the API to a script
+    types: [created, edited]
   pull_request:
     types: [opened, edited, reopened, ready_for_review]
+  pull_request_review:
+    types: [submitted, edited]
+  pull_request_review_comment:
+    types: [created, edited]
 
 permissions: {}
 
 jobs:
   strip:
     permissions:
+      issues: write
       pull-requests: write
-    uses: iainchesworthlabs/icl-common-infra/.github/workflows/strip-pr-footer.yml@<sha>  # v0.1.N
+    uses: iainchesworthlabs/icl-common-infra/.github/workflows/strip-footers.yml@<sha>  # v0.1.N
 ```
 
-The Policy job starts with the pull request, so it can read the body before the footer is gone and fail. An edit made with
-the Actions token starts no new run: re-run the failed job, which reads the body again. The next push, or marking a draft
-ready, does the same. A pull request from a fork or from Dependabot is skipped, because its token is read-only.
+- Only whole lines that are attribution are removed (`scripts/strip_pr_footer.py` lists them). A comment that holds
+  nothing else is deleted, because GitHub refuses an empty one.
+- A text with nothing to remove takes no runner: the job is skipped.
+- The Policy job starts with the pull request, so it can read the body before the footer is gone and fail. An edit made
+  with the Actions token starts no new run: re-run the failed job, which reads the body again. The next push, or marking
+  a draft ready, does the same.
+- A pull request from a fork, and one that Dependabot opened, keeps its body, because the token is read-only there.
+- Commits are not touched. A squash merge that takes its message from the pull request body gets the clean text; the
+  text check refuses the lines in a commit.
+
+`strip-pr-footer.yml` does this for pull request bodies only. Its caller needs `pull-requests: write` and the
+`pull_request` event.
 
 ## Local checks
 
