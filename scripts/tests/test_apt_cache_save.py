@@ -189,7 +189,7 @@ class RootWithoutSudo(unittest.TestCase):
     """A job in a plain container (ubuntu:26.04) is root and has no sudo. The install step must then run without it, and
     must still use it for any other user."""
 
-    def run_step(self, action, uid):
+    def run_step(self, action, uid, export="true"):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             bin_dir = root / "bin"
@@ -213,16 +213,25 @@ class RootWithoutSudo(unittest.TestCase):
             env = {
                 "PATH": bin_dir.as_posix(), "STUB_CALLS": calls.as_posix(), "GITHUB_ACTION_PATH": root.as_posix(),
                 "GITHUB_ENV": (root / "env").as_posix(), "RUNNER_OS": "Linux", "GCC_VERSION": "16", "LLVM_VERSION": "23",
-                "ICL_DEB_CACHE": "", "EXPORT_COMPILER": "true",
+                "ICL_DEB_CACHE": "", "EXPORT_COMPILER": export,
             }
             done = subprocess.run([BASH, script.as_posix()], env=env, capture_output=True, text=True)
             self.assertEqual(done.returncode, 0, f"{action}: {done.stderr}")
+            env_file = root / "env"
+            self.exported = env_file.read_text() if env_file.exists() else ""
             return set(calls.read_text().split())
 
     def test_root_does_not_need_sudo_and_other_users_use_it(self):
         for action in INSTALL_STEPS:
             self.assertEqual(self.run_step(action, 0), {"direct"}, action)
             self.assertEqual(self.run_step(action, 1001), {"sudo"}, action)
+
+    def test_export_compiler_false_leaves_cc_and_cxx_alone(self):
+        for action in ("setup-gcc", "setup-llvm"):
+            self.run_step(action, 0)
+            self.assertRegex(self.exported, r"(?m)^CC=", action)
+            self.run_step(action, 0, export="false")
+            self.assertNotRegex(self.exported, r"(?m)^(CC|CXX)=", action)
 
 
 class KeepBeforeInstall(unittest.TestCase):
