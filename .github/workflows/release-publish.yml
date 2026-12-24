@@ -41,6 +41,14 @@ on:
           the signing key must be the same key.
         type: string
         default: docs/signing-key.asc
+      attest:
+        description: >-
+          Attest the packages (build provenance, and the SBOMs named below). GitHub offers
+          attestations to private repositories of an organization only on some plans, and refuses
+          them on the others. Set false there: the release is then published with its checksums
+          and signatures only.
+        type: boolean
+        default: true
       verify-script:
         description: >-
           Optional path of a script in the repository, run as `script <directory> <public-key>`
@@ -279,7 +287,13 @@ jobs:
           echo "$count signatures verify against $PUBLIC_KEY"
           rm -rf "$GNUPGHOME"
 
+      - name: Say that nothing is attested
+        if: ${{ !inputs.attest }}
+        shell: bash
+        run: echo "::warning::attest is false, so this release has no build-provenance or SBOM attestation"
+
       - name: Attest build provenance
+        if: inputs.attest
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
@@ -288,7 +302,7 @@ jobs:
 
       - name: Select the packages the SBOMs describe
         id: packages
-        if: inputs.spdx-sbom != '' || inputs.cyclonedx-sbom != ''
+        if: inputs.attest && (inputs.spdx-sbom != '' || inputs.cyclonedx-sbom != '')
         shell: bash
         env:
           SPDX: ${{ inputs.spdx-sbom }}
@@ -308,25 +322,25 @@ jobs:
           echo "$subjects"
 
       - name: Attest the SPDX SBOM
-        if: inputs.spdx-sbom != ''
+        if: inputs.attest && inputs.spdx-sbom != ''
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: ${{ steps.packages.outputs.subjects }}
           sbom-path: dist/${{ inputs.spdx-sbom }}
 
       - name: Attest the CycloneDX SBOM
-        if: inputs.cyclonedx-sbom != ''
+        if: inputs.attest && inputs.cyclonedx-sbom != ''
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: ${{ steps.packages.outputs.subjects }}
           sbom-path: dist/${{ inputs.cyclonedx-sbom }}
 
       - name: Install cosign
-        if: inputs.spdx-sbom != '' || inputs.cyclonedx-sbom != ''
+        if: inputs.attest && (inputs.spdx-sbom != '' || inputs.cyclonedx-sbom != '')
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       - name: Read the attestations back
-        if: inputs.spdx-sbom != '' || inputs.cyclonedx-sbom != ''
+        if: inputs.attest && (inputs.spdx-sbom != '' || inputs.cyclonedx-sbom != '')
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
