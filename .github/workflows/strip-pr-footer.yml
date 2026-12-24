@@ -2,7 +2,7 @@ name: Strip the pull request footer
 
 # Reusable. Removes the attribution lines that Claude Code on the web adds to a pull request body each
 # time it saves one. The caller runs it on `pull_request` with the types opened, edited, reopened and
-# ready_for_review (docs/using.md, "Attribution footers in pull requests").
+# ready_for_review (docs/using.md, "Attribution footers").
 #
 # The job checks out nothing and runs no code from the pull request. An edit made with the Actions
 # token starts no new run, so this cannot loop.

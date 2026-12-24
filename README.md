@@ -9,7 +9,7 @@ and call this repository by commit SHA.
 
 | Path | What it holds |
 |---|---|
-| `.github/workflows/` | Reusable workflows (`workflow_call`): `policy`, `build`, `codeql`, `docs`, `release-publish`, `zizmor`, `dependabot-auto-merge`, `strip-pr-footer`. This repository's own CI is `ci.yml`, and `self-dependabot-auto-merge.yml` calls the reusable auto-merge workflow for its Dependabot pull requests; `self-strip-pr-footer.yml` calls `strip-pr-footer` in the same way. |
+| `.github/workflows/` | Reusable workflows (`workflow_call`): `policy`, `build`, `codeql`, `docs`, `release-publish`, `zizmor`, `dependabot-auto-merge`, `strip-pr-footer`, `strip-footers`. This repository's own CI is `ci.yml`, and `self-dependabot-auto-merge.yml` calls the reusable auto-merge workflow for its Dependabot pull requests; `self-strip-footers.yml` calls `strip-footers` in the same way. |
 | `actions/` | Composite actions: `setup-vcpkg`, `save-vcpkg-cache`, `setup-qt`, `setup-ccache`, `prune-actions-cache`, `setup-msvc-env`, `setup-emscripten`, `decide-runner`, `policy-checks`, `run-ctest`, `ci-status`, `dependency-review`, `report-nightly-failure`, `nightly-report`, `sign-windows`, `import-ios-signing`, `export-ios-ipa`, `upload-testflight`, `check-glibc-floor`, `release-notes`, `strip-pr-footer`. |
 | `cmake/` | `IclVcpkgRoot`, `FindQt6`, `IclWarnings`, `IclSanitizers`, `IclHardening`, `IclTracy`, `IclCoverage`, `IclPlatform`, `IclQtApp`, `IclNotices`. |
 | `scripts/` | Checks and tools run by the actions: preprocessor policy, commit and PR text policy, action pinning, changelog fragments, planner, pre-push check, ctest phases, coverage gate, changelog assembly. Unit tests are in `scripts/tests/`. |

@@ -1,0 +1,46 @@
+name: Strip attribution footers
+
+# Reusable. Removes the attribution lines that Claude Code adds to a pull request body, an issue, a comment
+# or a review, just after the text is saved. docs/using.md, "Attribution footers", has the caller to copy.
+# strip-pr-footer.yml does the same for pull request bodies only, with one permission less.
+#
+# The job checks out nothing and runs no code from a pull request, and the script takes the text from the
+# API, never through a shell. An edit made with the Actions token starts no new run, so this cannot loop.
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: JSON array of runner labels.
+        type: string
+        default: '["ubuntu-24.04"]'
+
+permissions: {}
+
+jobs:
+  strip:
+    name: Strip the footer
+    # The first part leaves out the runs with a read-only token: those that Dependabot starts, and those that a pull
+    # request from a fork starts. A Dependabot body quotes other projects' release notes, so it is never edited.
+    # The second part takes no runner for a text that names none of the lines the script removes.
+    if: >-
+      github.actor != 'dependabot[bot]'
+      && (github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]')
+      && (github.event_name == 'issues' || github.event_name == 'issue_comment'
+          || github.event.pull_request.head.repo.full_name == github.repository)
+      && (contains(github.event.comment.body || github.event.review.body || github.event.issue.body || github.event.pull_request.body, 'Claude Code')
+          || contains(github.event.comment.body || github.event.review.body || github.event.issue.body || github.event.pull_request.body, 'claude.ai/code/')
+          || contains(github.event.comment.body || github.event.review.body || github.event.issue.body || github.event.pull_request.body, 'claude-projects-attribution')
+          || contains(github.event.comment.body || github.event.review.body || github.event.issue.body || github.event.pull_request.body, 'noreply@anthropic.com'))
+    runs-on: ${{ fromJSON(inputs.runner) }}
+    timeout-minutes: 5
+    # One at a time for each text, so that two runs do not write over each other.
+    concurrency:
+      group: strip-footers-${{ github.event_name }}-${{ github.event.comment.id || github.event.review.id || github.event.issue.number || github.event.pull_request.number }}
+      cancel-in-progress: false
+    permissions:
+      issues: write # edit an issue
+      pull-requests: write # edit a pull request body, a review or a comment
+    steps:
+      - name: Strip the footer
+        uses: $/actions/strip-pr-footer
