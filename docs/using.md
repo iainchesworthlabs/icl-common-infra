@@ -18,7 +18,7 @@ defines two jobs by name: `CI Status` (using the `ci-status` action) and
 | `publish-site.yml` | Between releases: lists the site files a push to `develop` changed, waits for the approval of the `site-release` environment, then pushes one site-files-only commit to the branch `site`. See "Publishing the site between releases". | `paths-file`, `environment`; secrets `RELEASE_BOT_APP_ID`, `RELEASE_BOT_PRIVATE_KEY` |
 | `site-guard.yml` | A job in the caller's Docs workflow: refuses a push to `site` that changes a file that is not a site path, unless it is the move of a release. | `paths-file`, `tags-glob`, `runner` |
 | `site-move.yml` | A job in the caller's release workflow: moves `site` to the tagged commit (a fast-forward, or a merge commit that has the tag's tree). | secrets `RELEASE_BOT_APP_ID`, `RELEASE_BOT_PRIVATE_KEY` |
-| `release-publish.yml` | Tag checks, release notes check, SHA-512 sums, GPG signatures checked against the committed public key, SBOM, attestations, optional project verification, GitHub Release, fast-forward of `main`. | `artifact-pattern`, `generate-sbom`, `public-key`, `verify-script`, `pre-release-script`, `spdx-sbom`, `cyclonedx-sbom`, `notes-script`, `draft`, `title` |
+| `release-publish.yml` | Tag checks, release notes check, SHA-512 sums, GPG signatures checked against the committed public key, SBOM, attestations, optional project verification, GitHub Release, fast-forward of `main`. | `artifact-pattern`, `generate-sbom`, `public-key`, `attest`, `verify-script`, `pre-release-script`, `spdx-sbom`, `cyclonedx-sbom`, `notes-script`, `draft`, `title` |
 | `zizmor.yml` | Workflow static analysis, at the version the caller pins in `ci/requirements-zizmor.txt` (or this repository's, without the file). A run that zizmor could not complete (exit status 1, such as a refused GitHub API request) is tried up to three times; findings fail the job at once. | `min-severity`, `requirements-file`, `runner` |
 | `dependabot-auto-merge.yml` | Enable auto-merge when every dependency a Dependabot pull request updates is a minor or patch bump in an allowed ecosystem (a grouped pull request with one major waits for a person). | `ecosystems`, `merge-method` (empty for a branch with a merge queue), `runner`, secret `MERGE_QUEUE_TOKEN` |
 | `strip-pr-footer.yml` | Removes the attribution lines that Claude Code on the web adds to a pull request body. Needs `pull-requests: write` on the calling job. See "Attribution footers". | `runner` |
@@ -347,6 +347,8 @@ The defaults suit a project that builds only packages. A project that makes more
 - `generate-sbom: false` when the packages already include the project's own SBOM files; the workflow then adds none.
 - `public-key` (default `docs/signing-key.asc`): every signature must verify against this committed key, or the
   release stops before it is created.
+- `attest` (default `true`): set `false` in a private repository whose GitHub plan does not offer attestations. The
+  release then has its checksums and signatures, no build-provenance or SBOM attestation, and a warning in the run.
 - `verify-script`: a script in the repository, run as `script <directory> <public-key>` on the signed and attested
   files, for checks only the project can make (for example its attestation or package layout rules). It is tried up
   to four times, because a new attestation can take a moment to be readable.
