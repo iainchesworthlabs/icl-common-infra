@@ -43,7 +43,10 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        echo "image=${ImageVersion:-week-$(date -u +%G-%V)}" >> "$GITHUB_OUTPUT"
+        # The release comes first: jobs in ubuntu:22.04 and ubuntu:26.04 containers have the same runner.os and week, and
+        # the packages of one do not install in the other.
+        release="$(. /etc/os-release && printf '%s' "$ID$VERSION_ID")"
+        echo "image=$release-${ImageVersion:-week-$(date -u +%G-%V)}" >> "$GITHUB_OUTPUT"
 
     - name: Restore the package cache
       id: debs
@@ -62,7 +65,10 @@ runs:
         ICL_DEB_CACHE: ${{ steps.pin.outputs.debdir }}
       run: | # zizmor: ignore[github-env] the value is the compiler major version pinned in the repository's own toolchain-versions.json
         set -euo pipefail
-        timeout 900 sudo --preserve-env=LLVM_VERSION,ICL_DEB_CACHE bash "$GITHUB_ACTION_PATH/install-llvm.sh"
+        # A job in a plain container is root and has no sudo.
+        as_root=(sudo --preserve-env=LLVM_VERSION,ICL_DEB_CACHE)
+        if [ "$(id -u)" -eq 0 ]; then as_root=(); fi
+        timeout 900 "${as_root[@]}" bash "$GITHUB_ACTION_PATH/install-llvm.sh"
         echo "CC=clang-$LLVM_VERSION" >> "$GITHUB_ENV"
         echo "CXX=clang++-$LLVM_VERSION" >> "$GITHUB_ENV"
         # ASan and UBSan call llvm-symbolizer; the versioned name is not on PATH by default.

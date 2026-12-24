@@ -44,6 +44,8 @@ install_from_cache() {
 }
 
 # Keep the packages this script downloaded, for the next run. The action saves the directory only when .new exists.
+# Called between the download and the install: apt in the Ubuntu container images deletes its archive directory after
+# each install (/etc/apt/apt.conf.d/docker-clean), so afterwards there is nothing left to keep.
 save_to_cache() {
     [ -n "$DEB_DIR" ] || return 0
     mkdir -p "$DEB_DIR"
@@ -125,6 +127,7 @@ apt_retry() {
     until timeout 180 apt-get update && { [ "$#" -eq 0 ] || {
         timeout 420 bash -c 'fetch_debs "$@"' _ "$@"
         timeout 150 apt-get install -y --download-only --no-install-recommends "$@" &&
+            save_to_cache &&
             apt-get install -y --no-install-recommends "$@"; }; }
     do
         echo "::warning title=apt-get::attempt $attempt of 4 failed"
@@ -234,7 +237,6 @@ fi
 apt_retry \
     "gcc-${GCC_VERSION}" \
     "g++-${GCC_VERSION}"
-save_to_cache
 fi
 
 # Set up alternatives so gcc/g++/gcov all point to the correct version

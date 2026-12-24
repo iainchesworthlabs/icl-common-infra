@@ -33,6 +33,8 @@ install_from_cache() {
 }
 
 # Keep the packages this script downloaded, for the next run. The action saves the directory only when .new exists.
+# Called between the download and the install: apt in the Ubuntu container images deletes its archive directory after
+# each install (/etc/apt/apt.conf.d/docker-clean), so afterwards there is nothing left to keep.
 save_to_cache() {
     [ -n "$DEB_DIR" ] || return 0
     mkdir -p "$DEB_DIR"
@@ -49,6 +51,7 @@ save_to_cache() {
 apt_retry() {
     local attempt=1
     until timeout 180 apt-get update && timeout 300 apt-get install -y --download-only --no-install-recommends "$@" &&
+        save_to_cache &&
         apt-get install -y --no-install-recommends "$@"
     do
         echo "::warning title=apt-get::attempt $attempt of 4 failed"
@@ -89,5 +92,4 @@ echo "==> Installing the Qt runtime packages"
 # A cache saved before a package joined the list installs without it, so the list is checked as well.
 if ! install_from_cache || ! dpkg -s "${PACKAGES[@]}" >/dev/null 2>&1; then
     apt_retry "${PACKAGES[@]}"
-    save_to_cache
 fi

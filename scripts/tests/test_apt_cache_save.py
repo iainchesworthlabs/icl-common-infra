@@ -45,7 +45,7 @@ def steps(action: str) -> dict[str, str]:
 
 
 def script_of(step: str) -> str:
-    match = re.search(r"(?m)^      run: \|\n((?:        .*\n|\n)+)", step)
+    match = re.search(r"(?m)^      run: \|(?: #.*)?\n((?:        .*\n|\n)+)", step)
     assert match, "the step has no run block"
     return textwrap.dedent(match.group(1))
 
@@ -128,7 +128,8 @@ class KeyStep(unittest.TestCase):
     """The key of the package cache names the runner image. `${{ env.ImageVersion }}` is empty in an expression (the env
     context holds only what a workflow sets, and a probe on a hosted ubuntu-24.04 runner printed [] for it and
     20261122.23.1 for the shell variable), so the key never named one, and on a runner image with no version at all an
-    entry kept its key for ever. A step reads the shell variable and, when there is none, takes the ISO week."""
+    entry kept its key for ever. A step reads the shell variable and, when there is none, takes the ISO week. The
+    distribution release comes before either, because jobs in containers of two releases have the same runner.os."""
 
     def test_no_key_reads_the_image_from_the_env_context(self):
         for action in ACTIONS:
@@ -148,7 +149,10 @@ class KeyStep(unittest.TestCase):
             self.assertIn("steps.aptkey.outputs.image", restore_key, action)
 
     @unittest.skipUnless(BASH, "needs bash")
-    def test_the_name_is_the_image_version_or_else_the_iso_week(self):
+    def test_the_name_is_the_release_and_the_image_version_or_else_the_iso_week(self):
+        release = subprocess.run([BASH, "-c", ". /etc/os-release && printf '%s' \"$ID$VERSION_ID\""], capture_output=True, text=True).stdout
+        if not release:
+            self.skipTest("no /etc/os-release here")
         for action in ACTIONS:
             script = script_of(steps(action)[NAME_STEP])
             for image in ("20261122.23.1", None):
@@ -167,9 +171,68 @@ class KeyStep(unittest.TestCase):
                     self.assertEqual(done.returncode, 0, done.stderr)
                     lines = output.read_text().split()
                     if image:
-                        self.assertEqual(lines, [f"image={image}"], action)
+                        self.assertEqual(lines, [f"image={release}-{image}"], action)
                     else:
-                        self.assertIn(lines, ([f"image={before}"], [f"image={after}"]), action)
+                        self.assertIn(lines, ([f"image={release}-{before}"], [f"image={release}-{after}"]), action)
+
+
+INSTALL_STEPS = {
+    "setup-gcc": "Install GCC",
+    "setup-llvm": "Install LLVM",
+    "setup-qt": "Install the Qt runtime packages",
+    "setup-ccache": "Install ccache",
+}
+
+
+@unittest.skipUnless(BASH and sys.platform.startswith("linux"), "needs bash and id")
+class RootWithoutSudo(unittest.TestCase):
+    """A job in a plain container (ubuntu:26.04) is root and has no sudo. The install step must then run without it, and
+    must still use it for any other user."""
+
+    def run_step(self, action, uid):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bin_dir = root / "bin"
+            bin_dir.mkdir()
+            calls = root / "calls"
+            calls.write_text("")
+            for tool, body in {
+                "id": f"echo {uid}",
+                "sudo": 'echo "sudo" >> "$STUB_CALLS"',
+                "apt-get": 'echo "direct" >> "$STUB_CALLS"',
+            }.items():
+                (bin_dir / tool).write_text(f"#!{BASH}\n{body}\n")
+                (bin_dir / tool).chmod(0o755)
+            for name in INSTALL_SCRIPTS.values():
+                (root / name).write_text('echo "direct" >> "$STUB_CALLS"\n')
+            # Only the stubs and the few tools the steps need, so that a ccache on this machine does not end the step early.
+            for tool in ("bash", "timeout"):
+                (bin_dir / tool).symlink_to(shutil.which(tool))
+            script = root / "step.sh"
+            script.write_text(script_of(steps(action)[INSTALL_STEPS[action]]))
+            env = {
+                "PATH": bin_dir.as_posix(), "STUB_CALLS": calls.as_posix(), "GITHUB_ACTION_PATH": root.as_posix(),
+                "GITHUB_ENV": (root / "env").as_posix(), "RUNNER_OS": "Linux", "GCC_VERSION": "16", "LLVM_VERSION": "23",
+                "ICL_DEB_CACHE": "", "EXPORT_COMPILER": "true",
+            }
+            done = subprocess.run([BASH, script.as_posix()], env=env, capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, f"{action}: {done.stderr}")
+            return set(calls.read_text().split())
+
+    def test_root_does_not_need_sudo_and_other_users_use_it(self):
+        for action in INSTALL_STEPS:
+            self.assertEqual(self.run_step(action, 0), {"direct"}, action)
+            self.assertEqual(self.run_step(action, 1001), {"sudo"}, action)
+
+
+class KeepBeforeInstall(unittest.TestCase):
+    """apt in the Ubuntu container images empties its archive directory after each install, so the packages have to be
+    copied after the download and before the install."""
+
+    def test_the_packages_are_kept_between_the_download_and_the_install(self):
+        for action, name in INSTALL_SCRIPTS.items():
+            text = (ROOT / "actions" / action / name).read_text(encoding="utf-8")
+            self.assertRegex(text, r"--download-only [^\n]* &&\n\s+save_to_cache &&\n\s+apt-get install", action)
 
 
 def install_from_cache_function(action: str) -> str:
