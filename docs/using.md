@@ -14,7 +14,7 @@ defines two jobs by name: `CI Status` (using the `ci-status` action) and
 | `codeql.yml` | Nightly code scanning; opens a `nightly-analysis` issue on failure. | `languages` (JSON; an entry may name a CodeQL `queries` suite, set `skip_qt` for a build that does not use Qt, name the Qt add-on modules it needs in `qt_modules`, or set `cxx_modules` for a project that uses C++ modules: without it a manual build turns CMake's module scan off, because CodeQL skips every file the scan covers), `runner` |
 | `docs.yml` | `mkdocs build --strict`; uploads the Pages artifact when `upload: true`, and the plain site as an artifact when `site-artifact` is set. | `requirements`, `upload`, `site-artifact`, `runner` |
 | `docs-deploy.yml` | Publishes the Pages artifact from the same run. Needs `pages: write` and `id-token: write` on the calling job. | `runner` |
-| `docs-deploy-aws.yml` | Publishes the built site to S3 behind CloudFront by OIDC, or removes a pull request preview. Needs `contents: read`, `id-token: write` and `pull-requests: write` on the calling job. See "Docs on AWS". | `prefix`, `mode`, `artifact-name`, `preview`, `pr-number`, `region`, `site-url`, `production-ref`, `runner`; secrets `DOCS_ROLE_ARN`, `DOCS_PREVIEW_ROLE_ARN`, `DOCS_BUCKET`, `DOCS_DISTRIBUTION_ID` |
+| `docs-deploy-aws.yml` | Publishes the built site to S3 behind CloudFront by OIDC, or removes a pull request preview. Needs `contents: read`, `id-token: write` and `pull-requests: write` on the calling job. See "Docs on AWS". | `prefix`, `keep`, `cache-control`, `mode`, `artifact-name`, `preview`, `pr-number`, `region`, `site-url`, `production-ref`, `runner`; secrets `DOCS_ROLE_ARN`, `DOCS_PREVIEW_ROLE_ARN`, `DOCS_BUCKET`, `DOCS_DISTRIBUTION_ID` |
 | `publish-site.yml` | Between releases: lists the site files a push to `develop` changed, waits for the approval of the `site-release` environment, then pushes one site-files-only commit to the branch `site`. See "Publishing the site between releases". | `paths-file`, `environment`; secrets `RELEASE_BOT_APP_ID`, `RELEASE_BOT_PRIVATE_KEY` |
 | `site-guard.yml` | A job in the caller's Docs workflow: refuses a push to `site` that changes a file that is not a site path, unless it is the move of a release. | `paths-file`, `tags-glob`, `runner` |
 | `site-move.yml` | A job in the caller's release workflow: moves `site` to the tagged commit (a fast-forward, or a merge commit that has the tag's tree). | secrets `RELEASE_BOT_APP_ID`, `RELEASE_BOT_PRIVATE_KEY` |
@@ -125,8 +125,15 @@ warning rather than failing, and so does a run where a secret is not set.
 
 The artifact is the built site as it is (not the Pages tarball): build with `docs.yml` and `site-artifact: docs-site`.
 Its top level must hold `index.html`. Inputs and secrets reach the shell only through environment variables, and
-`prefix` must be a lower-case slug. `region` defaults to `ap-southeast-2` (Sydney), `site-url` to `https://iainchesworthlabs.com`. Previews are public to
+`prefix` must be a lower-case slug, or some of them with `/` between them (`forge/docs`). `region` defaults to `ap-southeast-2` (Sydney), `site-url` to `https://iainchesworthlabs.com`. Previews are public to
 anyone with the link; combine them with an S3 lifecycle rule and `noindex` on `_preview/` (see the site stack).
+
+Two sites can share the path of an app, such as product pages at `/forge/` and documentation at `/forge/docs/`. Each has
+its own deploy. The deploy of the outer site must have `keep: docs`: without it, `--delete` removes the inner site. `keep`
+is a list of directories below the prefix, separated by spaces, that the deploy does not upload or delete. A site also uses
+it for directories that an earlier deploy put there and that are not in the new artifact, such as the documentation of old
+releases. `cache-control` sets that header on the uploaded files (for example `public, max-age=600`). Without it, a browser
+decides for itself how long it keeps a page.
 
 A caller, with the four secrets set on the repository (a preview and a removal use `DOCS_PREVIEW_ROLE_ARN`, a production
 deploy uses `DOCS_ROLE_ARN`):
