@@ -119,7 +119,7 @@ warning rather than failing, and so does a run where a secret is not set.
 
 | Mode | When | What it does |
 |---|---|---|
-| `deploy` | push to `main` (`production-ref`) | `aws s3 sync --delete` to `s3://<bucket>/<prefix>/`, then invalidates `/<prefix>/*`. Any other ref fails. |
+| `deploy` | push to `main` (`production-ref`) | `aws s3 sync --delete` to `s3://<bucket>/<prefix>/`, except the directories in `keep`, then invalidates `/<prefix>/*`. Any other ref fails. |
 | `deploy` with `preview: true` and `pr-number` | pull request from this repository | Same, to `_preview/<prefix>/pr-<n>/`, then comments `<site-url>/_preview/<prefix>/pr-<n>/` on the pull request (one comment, updated on each push). Uses `DOCS_PREVIEW_ROLE_ARN`. A pull request from a fork is skipped. |
 | `remove-preview` | pull request closed | Deletes `_preview/<prefix>/pr-<n>/`, invalidates it, and marks the comment removed. A fork is skipped. |
 
