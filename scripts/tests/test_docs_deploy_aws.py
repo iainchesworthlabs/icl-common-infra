@@ -2,7 +2,11 @@
 """Structural checks of the reusable docs-deploy-aws.yml: the account details are secrets, minimal
 permissions, the OIDC roles, clean skips without secrets, and the rules that keep a preview inside
 its own prefix."""
+import os
 import re
+import subprocess
+import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -23,7 +27,46 @@ def steps(name: str) -> list[str]:
     return re.split(r"(?m)^      - name: ", job(name))[1:]
 
 
+def script(job_name: str, step: str) -> str:
+    """The shell script of one step."""
+    body = next(s for s in steps(job_name) if s.startswith(step))
+    return textwrap.dedent(body.split("run: |\n", 1)[1])
+
+
 class DocsDeployAws(unittest.TestCase):
+    def run_step(self, step: str, **env: str) -> tuple[subprocess.CompletedProcess, list[str]]:
+        """Run a step of the deploy job with an `aws` that records its arguments."""
+        with tempfile.TemporaryDirectory() as tmp:
+            aws = Path(tmp, "aws")
+            aws.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$AWS_LOG"\n', encoding="utf-8")
+            aws.chmod(0o755)
+            log = Path(tmp, "log")
+            result = subprocess.run(
+                ["bash", "-c", script("deploy", step)], capture_output=True, text=True, check=False,
+                env={"PATH": f"{tmp}:{os.environ['PATH']}", "AWS_LOG": str(log), "GITHUB_ENV": f"{tmp}/env",
+                     "GITHUB_OUTPUT": f"{tmp}/output", "PREVIEW": "false", "PR_NUMBER": "", "KEEP": "",
+                     "CACHE_CONTROL": "", "BUCKET": "b", "REF": "r", "PRODUCTION_REF": "r", "HAVE_ROLE": "true",
+                     "HAVE_BUCKET": "true", "HAVE_DISTRIBUTION": "true", **env})
+            return result, log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+
+    def test_sync_leaves_the_kept_directories(self):
+        plain = ["--no-cli-pager", "s3", "sync", "site/", "s3://b/forge/", "--delete", "--only-show-errors"]
+        result, args = self.run_step("Sync to S3", PREFIX="forge")
+        self.assertEqual((result.returncode, args), (0, plain), result.stderr)
+        result, args = self.run_step(
+            "Sync to S3", PREFIX="forge", KEEP="docs versions/v0.11.0-beta.1", CACHE_CONTROL="public, max-age=600")
+        self.assertEqual(args, [*plain, "--cache-control", "public, max-age=600",
+                                "--exclude", "docs/*", "--exclude", "versions/v0.11.0-beta.1/*"], result.stderr)
+
+    def test_the_prefix_and_the_kept_paths_are_checked(self):
+        for prefix, keep, good in (
+            ("forge", "", True), ("forge/docs", "versions/v0.11.0-beta.1 api", True),
+            ("forge/", "", False), ("/forge", "", False), ("forge/../adl", "", False), ("Forge", "", False),
+            ("forge", "../adl", False), ("forge", "/docs", False), ("forge", "docs/", False), ("forge", "*", False),
+        ):
+            result, _ = self.run_step("Check the request", PREFIX=prefix, KEEP=keep)
+            self.assertEqual(result.returncode == 0, good, (prefix, keep, result.stdout, result.stderr))
+
     def test_no_stored_keys(self):
         self.assertNotIn("aws-access-key-id", TEXT.lower())
         self.assertNotIn("AWS_SECRET", TEXT)

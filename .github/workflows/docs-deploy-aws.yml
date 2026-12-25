@@ -11,6 +11,7 @@ name: Docs deploy AWS
 # mode `deploy`
 #   - push to the production ref (default refs/heads/main): sync the artifact to
 #     s3://<bucket>/<prefix>/ with --delete, then invalidate /<prefix>/*. Uses DOCS_ROLE_ARN.
+#     The paths in `keep` are left as they are: another deploy, or an earlier one, put them there.
 #   - preview (`preview: true`, with `pr-number`): only for a pull request from this same
 #     repository. Sync to s3://<bucket>/_preview/<prefix>/pr-<n>/, invalidate that folder, and
 #     comment the URL on the pull request (one comment, updated on each push). Uses
@@ -42,9 +43,17 @@ on:
         type: string
         default: docs-site
       prefix:
-        description: Path of the site on the bucket and the domain, for example field-test.
+        description: Path of the site on the bucket and the domain, for example field-test or forge/docs.
         type: string
         required: true
+      keep:
+        description: Directories below the prefix that this deploy does not upload or delete, separated by spaces, for example docs.
+        type: string
+        default: ""
+      cache-control:
+        description: Cache-Control header of the uploaded files. Empty sends none.
+        type: string
+        default: ""
       preview:
         description: Deploy a pull request preview instead of production.
         type: boolean
@@ -101,6 +110,7 @@ jobs:
         shell: bash
         env:
           PREFIX: ${{ inputs.prefix }}
+          KEEP: ${{ inputs.keep }}
           PREVIEW: ${{ inputs.preview }}
           PR_NUMBER: ${{ inputs.pr-number }}
           PRODUCTION_REF: ${{ inputs.production-ref }}
@@ -114,7 +124,11 @@ jobs:
           HAVE_DISTRIBUTION: ${{ secrets.DOCS_DISTRIBUTION_ID != '' }}
         run: |
           set -euo pipefail
-          [[ "$PREFIX" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || { echo "::error::prefix '$PREFIX' is not a lower-case slug"; exit 1; }
+          [[ "$PREFIX" =~ ^[a-z0-9]+(-[a-z0-9]+)*(/[a-z0-9]+(-[a-z0-9]+)*)*$ ]] || { echo "::error::prefix '$PREFIX' is not lower-case slugs separated by /"; exit 1; }
+          read -r -a keep <<< "$KEEP"
+          for path in "${keep[@]}"; do
+            [[ "$path" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*$ ]] || { echo "::error::keep '$path' is not a plain directory path"; exit 1; }
+          done
           if [ "$PREVIEW" = "true" ]; then
             [[ "$PR_NUMBER" =~ ^[0-9]+$ ]] || { echo "::error::a preview needs a numeric pr-number"; exit 1; }
             if [ "$HEAD_REPO" != "$REPO" ] || [ "$BASE_REPO" != "$REPO" ]; then
@@ -177,6 +191,8 @@ jobs:
         env:
           BUCKET: ${{ secrets.DOCS_BUCKET }}
           PREFIX: ${{ inputs.prefix }}
+          KEEP: ${{ inputs.keep }}
+          CACHE_CONTROL: ${{ inputs.cache-control }}
           PREVIEW: ${{ inputs.preview }}
           PR_NUMBER: ${{ inputs.pr-number }}
         run: |
@@ -187,7 +203,12 @@ jobs:
             key="$PREFIX"
           fi
           echo "KEY=$key" >> "$GITHUB_ENV"
-          aws --no-cli-pager s3 sync site/ "s3://$BUCKET/$key/" --delete --only-show-errors
+          options=()
+          [ -z "$CACHE_CONTROL" ] || options+=(--cache-control "$CACHE_CONTROL")
+          # An excluded path is not uploaded, and --delete does not remove it.
+          read -r -a keep <<< "$KEEP"
+          for path in "${keep[@]}"; do options+=(--exclude "$path/*"); done
+          aws --no-cli-pager s3 sync site/ "s3://$BUCKET/$key/" --delete --only-show-errors "${options[@]}"
 
       - name: Invalidate CloudFront
         if: steps.check.outputs.skip != 'true'
@@ -243,7 +264,7 @@ jobs:
           HAVE_DISTRIBUTION: ${{ secrets.DOCS_DISTRIBUTION_ID != '' }}
         run: |
           set -euo pipefail
-          [[ "$PREFIX" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || { echo "::error::prefix '$PREFIX' is not a lower-case slug"; exit 1; }
+          [[ "$PREFIX" =~ ^[a-z0-9]+(-[a-z0-9]+)*(/[a-z0-9]+(-[a-z0-9]+)*)*$ ]] || { echo "::error::prefix '$PREFIX' is not lower-case slugs separated by /"; exit 1; }
           [[ "$PR_NUMBER" =~ ^[0-9]+$ ]] || { echo "::error::remove-preview needs a numeric pr-number"; exit 1; }
           if [ "$HEAD_REPO" != "$REPO" ]; then
             echo "::notice::A fork never had a preview; nothing to remove."
