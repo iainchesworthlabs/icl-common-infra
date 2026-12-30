@@ -387,6 +387,8 @@ A release always has notes from the changelog; there is no placeholder. `release
 - A pre-release (`v1.2.0-rc.1`) uses that section when it exists. Otherwise its notes are the fragments still in
   `changelog.d/`, left in place, so the final release lists every change since the previous final release.
 - `changelog_tool.py notes --version 1.2.0 --allow-pending` prints the same text locally.
+- Wrap `CHANGELOG.md` and the fragments as you like. The notes have each paragraph and list item on one line, because
+  a release page shows every line break of its source.
 
 ### A project with its own SBOMs or notes
 

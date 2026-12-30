@@ -15,7 +15,8 @@
         assembled only for the final release). Exit 1 when neither exists. With --link-base,
         every relative link target is made absolute by putting URL in front of it (a release
         page cannot resolve a path in the repository); links with a scheme, a leading # or a
-        leading / are left alone.
+        leading / are left alone. A paragraph or list item that is wrapped over several lines
+        is printed as one line, because a release page shows every line break of its source.
 """
 
 from __future__ import annotations
@@ -95,16 +96,71 @@ def absolute_links(text: str, link_base: str) -> str:
     return LINK.sub(fix, text)
 
 
+FENCE = re.compile(r"^\s*(?P<mark>`{3,}|~{3,})")
+ITEM = re.compile(r"^(?P<lead>\s*(?:[-*+]|\d{1,9}[.)])\s+)\S")
+# A line that starts a block of its own, so it is never the rest of the line before it.
+BLOCK = re.compile(r"^\s*(?:#{1,6}\s|>|\||<|(?:[-*+]|\d{1,9}[.)])(?:\s|$)|\[[^\]]+\]:\s|(?:=+|-+|\*{3,}|_{3,})\s*$)")
+# A line that the next one never continues: a heading, a quote, a table row, HTML or a link definition.
+CLOSED = re.compile(r"^\s*(?:#{1,6}\s|>|\||<|\[[^\]]+\]:\s|(?:\*{3,}|_{3,}|-{3,})\s*$)")
+
+
+def unwrap(text: str) -> str:
+    """Join the lines of each wrapped paragraph and list item.
+
+    A Markdown file shows a single line break as a space, but a GitHub release page (like an issue or
+    a comment) shows it as a line break. Fenced and indented code, tables, quotes, HTML and hard
+    breaks (two spaces or a backslash at the end of a line) are left as they are.
+    """
+    out: list[str] = []
+    fence = ""
+    open_line = False  # whether the next line can continue the last one
+    content = 0  # the column where the text of the current list item starts, 0 outside a list
+    for line in text.split("\n"):
+        mark = FENCE.match(line)
+        if fence:
+            if mark and mark["mark"].startswith(fence) and line.strip() == mark["mark"]:
+                fence = ""
+            out.append(line)
+            continue
+        if mark:
+            fence, open_line = mark["mark"], False
+            out.append(line)
+            continue
+        if not line.strip():
+            open_line = False
+            out.append(line)
+            continue
+        if open_line and not BLOCK.match(line):
+            out[-1] = f"{out[-1]} {line.strip()}"
+        else:
+            indent = len(line) - len(line.lstrip())
+            item = ITEM.match(line)
+            code = not open_line and indent >= content + 4
+            if code:
+                out.append(line)
+                continue
+            if item:
+                content = len(item["lead"])
+            elif indent == 0:
+                content = 0
+            out.append(line)
+        open_line = not CLOSED.match(line)
+        if line.endswith(("  ", "\\")):
+            out[-1] = out[-1].rstrip() + line[len(line.rstrip()):]
+            open_line = False
+    return "\n".join(out)
+
+
 def notes(root: Path, version: str, allow_pending: bool = False, link_base: str = "") -> int:
     text = (root / "CHANGELOG.md").read_text(encoding="utf-8") if (root / "CHANGELOG.md").exists() else ""
     m = re.search(rf"^## \[{re.escape(version)}\][^\n]*\n(?P<body>.*?)(?=^## \[|\Z)", text, re.MULTILINE | re.DOTALL)
     if m:
-        print(absolute_links(m.group("body").strip(), link_base))
+        print(absolute_links(unwrap(m.group("body").strip()), link_base))
         return 0
     if allow_pending:
         groups, files = collect(root)
         if files:
-            print(absolute_links("\n".join(render_groups(groups)).strip(), link_base))
+            print(absolute_links(unwrap("\n".join(render_groups(groups)).strip()), link_base))
             return 0
     print(f"no section for {version} in CHANGELOG.md" + (" and no pending fragments" if allow_pending else ""),
           file=sys.stderr)
