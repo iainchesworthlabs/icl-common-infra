@@ -1,0 +1,1 @@
+**Release notes no longer break in the middle of a sentence.** A GitHub release page shows each line break of its source, so a changelog that is wrapped at a fixed width had stray line breaks on the page. `changelog_tool.py notes`, and so the `release-notes` action, now writes each paragraph and list item on one line. `CHANGELOG.md` and the fragments are not changed.
