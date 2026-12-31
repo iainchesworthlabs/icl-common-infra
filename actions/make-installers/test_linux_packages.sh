@@ -38,7 +38,7 @@ installed_version() {
 }
 
 check_here() {
-  local directory=$1 work program folder file missing code name new earlier
+  local directory=$1 work program folder file missing code name new earlier different
   local -a windows commands
   # shellcheck source=/dev/null
   . "$directory/package.env" # name, windows, commands
@@ -98,7 +98,10 @@ check_here() {
     [ "$earlier" != "$new" ] || fail "the earlier package is also version $new"
     install_package "$directory"
     [ "$(installed_version "$name")" = "$new" ] || fail "the upgrade from $earlier did not install $new"
-    find "$root" | sort | diff "$work/new" - || fail "the upgrade and a new install have different files"
+    find "$root" | sort > "$work/upgraded"
+    # Not `diff`, which the container of Fedora does not have
+    different=$(comm -3 "$work/new" "$work/upgraded")
+    [ -z "$different" ] || fail "the upgrade and a new install have different files: $different"
     remove_package "$name" "${windows[0]}"
     echo "upgraded from $earlier to $new"
   fi
