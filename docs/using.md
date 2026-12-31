@@ -651,6 +651,13 @@ paths relative to the workspace, so an entry from a GitHub runner does not unpac
 A self-hosted runner that keeps `~/.cache` from job to job restores each vcpkg entry only once in 7 days. The packages stay on
 its disk, and `~/.cache/vcpkg/restored` has a mark for each entry. A runner that starts empty restores each time.
 
+`setup-gcc`, `setup-llvm` and `setup-qt` do the same for system packages. If a self-hosted runner still has all the packages from
+an earlier job, they do not restore the package cache and do not start `apt`. After 7 days, or if the install script changed, they
+delete the old `.deb` files and install again. `scripts/kept_packages.sh` decides this from the file `.installed` in
+`~/.cache/icl-apt/<name>`.
+
+`setup-qt` uses the Python of an earlier `setup-python` or `setup-cmake` step. Without one, `install-qt-action` installs its own.
+
 ## Tests in phases
 
 A `build.yml` leg runs its tests unless it sets `"tests": false`. Up to and including v0.1.35 the Test step was also

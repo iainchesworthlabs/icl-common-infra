@@ -125,7 +125,7 @@ PACKAGES=(
 # apt.llvm.org, which has had sustained (~30 min) pool outages that used to block
 # the whole template build. Ensure 'universe' is enabled — it already is on a
 # stock Ubuntu Server install; this is an idempotent safety net for trimmed bases.
-if ! install_from_cache; then
+if [ "${ICL_PACKAGES_KEPT:-}" != true ] && ! install_from_cache; then
 add-apt-repository -y universe >/dev/null 2>&1 || true
 apt_retry
 
@@ -217,3 +217,8 @@ echo "==> Clang $clang_first installed"
 # Guard against a silent major-version drift (e.g. the distro moving clang to 23).
 grep -qE "version ${LLVM_VERSION}\." <<< "$clang_out" \
     || { echo "ERROR: clang is not version ${LLVM_VERSION}"; exit 1; }
+
+# scripts/kept_packages.sh reads this in the next job of a self-hosted runner.
+if [ "${ICL_PACKAGES_KEPT:-}" != true ] && [ -n "$DEB_DIR" ]; then
+    { sha256sum < "$0"; printf '%s\n' "${PACKAGES[@]}"; } > "$DEB_DIR/.installed"
+fi
