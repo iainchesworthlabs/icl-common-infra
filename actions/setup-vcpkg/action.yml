@@ -243,12 +243,26 @@ runs:
         LINEAGE: ${{ inputs.cache-key-suffix != '' && inputs.cache-key-suffix || 'core' }}
       run: |
         set -euo pipefail
+        # A self-hosted runner can keep ~/.cache from job to job. The packages are then on its disk already, and the
+        # entry (more than 1 GB in some projects) is not restored again. The step "Record what was restored" makes a
+        # mark for each entry. It is good for 7 days, because the runner can delete old packages to limit its disk use.
+        marks="$HOME/.cache/vcpkg/restored"
+        mkdir -p "$marks"
+        find "$marks" -type f -mtime +6 -delete
         for kind in binaries downloads; do
           if [ "$kind" = binaries ]; then prefix=vcpkg; else prefix=vcpkg-downloads; fi
           any="$prefix-$PLATFORM-"
           commit="$any$VCPKG_COMMIT-"
           manifest="$commit$MANIFEST_HASH"
+          mark="$marks/$(printf %s "$manifest-$LINEAGE" | sha256sum | cut -c1-16)"
+          kept=false
+          if [ -f "$mark" ]; then
+            kept=true
+            echo "vcpkg cache $kind: already on this runner, not restored again"
+          fi
           {
+            echo "${kind}_kept=$kept"
+            echo "${kind}_mark=$mark"
             echo "${kind}_lineage=$manifest-$LINEAGE"
             echo "${kind}_manifest=$manifest"
             echo "${kind}_commit=$commit"
@@ -257,6 +271,8 @@ runs:
         done
 
     - name: Restore vcpkg binaries
+      id: binaries
+      if: steps.keys.outputs.binaries_kept != 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/vcpkg/archives
@@ -268,6 +284,8 @@ runs:
           ${{ steps.keys.outputs.binaries_any }}
 
     - name: Restore vcpkg downloads
+      id: downloads
+      if: steps.keys.outputs.downloads_kept != 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/vcpkg/downloads
@@ -289,8 +307,15 @@ runs:
       env:
         BINARIES_KEY: ${{ steps.keys.outputs.binaries_lineage }}
         DOWNLOADS_KEY: ${{ steps.keys.outputs.downloads_lineage }}
+        BINARIES_MARK: ${{ steps.keys.outputs.binaries_mark }}
+        DOWNLOADS_MARK: ${{ steps.keys.outputs.downloads_mark }}
+        BINARIES_RESTORED: ${{ steps.binaries.outputs.cache-matched-key }}
+        DOWNLOADS_RESTORED: ${{ steps.downloads.outputs.cache-matched-key }}
       run: | # zizmor: ignore[github-env] runner OS/arch, pinned commit, manifest hash and a fixed lineage name - see above
         set -euo pipefail
+        # Only an entry of this job's own lineage has all its packages, so no other entry makes a mark.
+        if [[ "$BINARIES_RESTORED" == "$BINARIES_KEY"-* ]]; then touch "$BINARIES_MARK"; fi
+        if [[ "$DOWNLOADS_RESTORED" == "$DOWNLOADS_KEY"-* ]]; then touch "$DOWNLOADS_MARK"; fi
         # The same definition of "what is in the cache" as ../save-vcpkg-cache.
         names_of() {
           local kind="$1" dir="$2" f

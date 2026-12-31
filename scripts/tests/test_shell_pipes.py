@@ -139,6 +139,48 @@ class BootstrapVcpkg(unittest.TestCase):
         self.assertEqual(keys["self-hosted"]["platform"], "LinuxSelfHosted-X64")
         self.assertTrue(keys["self-hosted"]["tool_key"].startswith("vcpkg-tool-LinuxSelfHosted-X64-2099-01-01-"))
 
+    def run_step(self, name: str, home: Path, **values: str) -> dict[str, str]:
+        """Runs a step of the action with this home folder, and returns its outputs."""
+        output = home / "output"
+        output.write_text("", encoding="utf-8")
+        script = home / "step.sh"
+        script.write_text(step_script(self.ACTION, name), encoding="utf-8", newline="\n")
+        env = dict(os.environ, HOME=home.as_posix(), GITHUB_OUTPUT=output.as_posix(),
+                   GITHUB_ENV=(home / "env").as_posix(), **values)
+        done = subprocess.run([BASH, "-eo", "pipefail", script.as_posix()], env=env,
+                              capture_output=True, text=True, check=False, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        return dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
+
+    def test_an_entry_that_is_on_the_runner_is_not_restored_again(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            for folder in ("archives", "downloads"):
+                (home / ".cache" / "vcpkg" / folder).mkdir(parents=True)
+
+            def find_keys(lineage: str = "core") -> dict[str, str]:
+                return self.run_step("Work out the vcpkg cache keys", home, VCPKG_COMMIT="c", MANIFEST_HASH="m",
+                                     PLATFORM="LinuxSelfHosted-X64", LINEAGE=lineage)
+
+            def record(keys: dict[str, str], binaries: str, downloads: str) -> None:
+                self.run_step("Record what was restored", home, BINARIES_KEY=keys["binaries_lineage"],
+                              DOWNLOADS_KEY=keys["downloads_lineage"], BINARIES_MARK=keys["binaries_mark"],
+                              DOWNLOADS_MARK=keys["downloads_mark"], BINARIES_RESTORED=binaries,
+                              DOWNLOADS_RESTORED=downloads)
+
+            keys = find_keys()
+            self.assertEqual((keys["binaries_kept"], keys["downloads_kept"]), ("false", "false"))
+            # The entry of a different manifest is not sufficient.
+            record(keys, "vcpkg-LinuxSelfHosted-X64-c-other-core-1", "")
+            self.assertEqual(find_keys()["binaries_kept"], "false")
+            record(keys, keys["binaries_lineage"] + "-0123456789abcdef", "")
+            again = find_keys()
+            self.assertEqual((again["binaries_kept"], again["downloads_kept"]), ("true", "false"))
+            self.assertEqual(find_keys("qt")["binaries_kept"], "false")
+            # The mark is too old.
+            os.utime(keys["binaries_mark"], (0, 0))
+            self.assertEqual(find_keys()["binaries_kept"], "false")
+
 
 if __name__ == "__main__":
     unittest.main()

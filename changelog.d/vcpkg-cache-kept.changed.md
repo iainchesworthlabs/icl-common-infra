@@ -1,0 +1,1 @@
+**`setup-vcpkg` does not download packages that a self-hosted runner already has.** A runner that keeps `~/.cache` from job to job had the vcpkg packages and sources on its disk, but each job got them from the Actions cache again: 1.1 GB for each job in one project. Such a runner now restores each entry once in 7 days.
