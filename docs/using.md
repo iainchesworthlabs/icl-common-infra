@@ -24,6 +24,10 @@ defines two jobs by name: `CI Status` (using the `ci-status` action) and
 | `strip-pr-footer.yml` | Removes the attribution lines that Claude Code on the web adds to a pull request body. Needs `pull-requests: write` on the calling job. See "Attribution footers". | `runner` |
 | `strip-footers.yml` | The same for issues, comments and reviews too. Needs `issues: write` and `pull-requests: write` on the calling job. See "Attribution footers". | `runner` |
 
+`zizmor.yml` takes an optional secret, `ZIZMOR_READ_TOKEN`. A repository needs it if its workflows use an action of a different private
+repository, because the job's own token cannot read that repository and the audits then do not run. Use a fine-grained token with only
+`Contents: read` on those repositories, and put it in the Actions and the Dependabot secrets of the caller.
+
 ## Runners
 
 `policy.yml`, `codeql.yml`, `zizmor.yml`, `docs.yml`, `docs-deploy.yml`, `docs-deploy-aws.yml`, `site-guard.yml`,

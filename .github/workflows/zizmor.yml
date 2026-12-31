@@ -9,6 +9,11 @@ name: zizmor
 # (`ci/requirements-zizmor.txt` by default), which Dependabot's pip ecosystem for that
 # directory keeps current. A repository without the file gets the version pinned below,
 # which only moves with this repository.
+#
+# The online audits read the repository of each action that a workflow uses. The job's own token cannot
+# read a different private repository, and zizmor then stops with "no audit was performed". Such a caller
+# passes `ZIZMOR_READ_TOKEN`: a fine-grained token with only `Contents: read` on those repositories.
+# Without it, the job's own token is used. Dependabot needs the same secret in its own store.
 
 on:
   workflow_call:
@@ -24,6 +29,10 @@ on:
         description: JSON array of runner labels.
         type: string
         default: '["ubuntu-24.04"]'
+    secrets:
+      ZIZMOR_READ_TOKEN:
+        description: Token that can read the private repositories whose actions the caller uses.
+        required: false
 
 permissions: {}
 
@@ -50,7 +59,7 @@ jobs:
         env:
           MIN_SEVERITY: ${{ inputs.min-severity }}
           REQUIREMENTS: ${{ inputs.requirements-file }}
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.ZIZMOR_READ_TOKEN || github.token }}
         run: |
           set -euo pipefail
           if [ -f "$REQUIREMENTS" ]; then

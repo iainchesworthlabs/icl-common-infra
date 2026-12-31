@@ -1,0 +1,1 @@
+**`zizmor.yml` can audit a workflow that uses an action of a private repository.** The new optional secret `ZIZMOR_READ_TOKEN` gives zizmor a token that can read that repository. Without the secret, the workflow works as before.
