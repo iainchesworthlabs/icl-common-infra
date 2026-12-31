@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=Demo Window
+Comment=Demonstration of the installers
+Exec=demo-window
+Icon=demo-window
+Terminal=false
+Categories=Development;

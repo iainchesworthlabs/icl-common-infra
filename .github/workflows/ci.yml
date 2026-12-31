@@ -73,6 +73,67 @@ jobs:
           cmake --build build --config Release
           ctest --test-dir build -C Release --output-on-failure
 
+  # The demonstration project has programs that only wait, so the job needs no Qt.
+  installers:
+    name: Installers (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-2025, ubuntu-24.04, macos-26]
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up CMake
+        uses: ./actions/setup-cmake
+      - name: Build the demonstration project
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S tests/package -B build -DCMAKE_BUILD_TYPE=Release -DICL_RELEASE_VERSION=1.2.3-rc.1
+          cmake --build build --config Release
+          cmake --install build --config Release --prefix stage
+      # A certificate that exists only in this run, so that the signed parts are tested too.
+      - name: Make a certificate
+        id: certificate
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $password = [Guid]::NewGuid().ToString('N')
+          $file = Join-Path $env:RUNNER_TEMP 'demo.pfx'
+          $certificate = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=ICL Demo' -CertStoreLocation Cert:/CurrentUser/My
+          Export-PfxCertificate -Cert $certificate -FilePath $file -Password (ConvertTo-SecureString $password -AsPlainText -Force) | Out-Null
+          $pfx = [Convert]::ToBase64String([IO.File]::ReadAllBytes($file))
+          Write-Host "::add-mask::$password"
+          Write-Host "::add-mask::$pfx"
+          "password=$password" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "pfx=$pfx" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+      - name: Sign the programs
+        if: runner.os == 'Windows'
+        uses: ./actions/sign-windows
+        with:
+          mode: test
+          files: |
+            stage/bin/demo-window.exe
+            stage/bin/demo_command.exe
+            stage/bin/example/demo_helper.exe
+          rename: "false"
+          pfx-base64: ${{ steps.certificate.outputs.pfx }}
+          pfx-password: ${{ steps.certificate.outputs.password }}
+      - name: Make and test the installers
+        uses: ./actions/make-installers
+        with:
+          build-dir: build
+          config: ${{ runner.os == 'Windows' && 'Release' || '' }}
+          sign-mode: ${{ runner.os == 'Windows' && 'test' || 'false' }}
+          pfx-base64: ${{ steps.certificate.outputs.pfx }}
+          pfx-password: ${{ steps.certificate.outputs.password }}
+
   static:
     name: Static analysis
     runs-on: ubuntu-24.04
@@ -125,7 +186,7 @@ jobs:
   ci-status:
     name: CI Status
     if: always()
-    needs: [scripts, cmake, windows-program, static, dependency-scan]
+    needs: [scripts, cmake, windows-program, installers, static, dependency-scan]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

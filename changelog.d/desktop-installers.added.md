@@ -1,0 +1,1 @@
+**A desktop project can have installers.** `icl_package` (`IclPackage`) configures a setup program for Windows, a `.deb` and an `.rpm` for Linux, and a disk image for macOS. The action `make-installers` makes, signs and tests them. They have the shape of the installers of Virtual Serial Studio and ARINC Data Loader.
