@@ -1,0 +1,1 @@
+**The platform isolation check covers a repository with several libraries.** Set `platform_dirs` in `tools/platform-isolation.json`. `required_platforms` finds a missing platform before the first build on that system.

@@ -1,0 +1,1 @@
+**Each Windows program can have a manifest and a version resource.** Include `IclWindowsProgram`. The manifest asks for no administrator rights and sets long paths and UTF-8. The UAC and firewall prompts then show the name of the program.

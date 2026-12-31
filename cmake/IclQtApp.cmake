@@ -3,6 +3,8 @@
 #   icl_install_qt_app(<target>
 #       BUNDLE_IDENTIFIER <reverse.domain.name>
 #       [DISPLAY_NAME <name>]
+#       [LOCAL_NETWORK_USAGE <sentence>]
+#       [DOCUMENTS_USAGE <sentence>]
 #       [NOTICE_EXCLUDE <vcpkg package>...]
 #       [NOTICE_PACKAGES <vcpkg package>...])
 #
@@ -18,14 +20,81 @@
 #     (see IclNotices.cmake) and SOURCE.txt naming the commit. They go to share/doc/<name> and, on
 #     macOS, to <name>.app/Contents/Resources/doc, so the bundle carries them.
 #
+#   - a program with a window on Windows (WIN32_EXECUTABLE), so that no console opens with it. A target
+#     that sets the property itself keeps its value.
+#
+# LOCAL_NETWORK_USAGE and DOCUMENTS_USAGE are the sentences that macOS shows when it asks the person for
+# access to the local network (macOS 15 and later) or to the Documents folder. Give the first one to a
+# program that connects to an address on the local network, and the second one to a program that writes
+# to Documents without a file dialog. A sentence says what the program does with the access.
+#
+# In the scope of the caller, the function sets where to install the other files of the program:
+#
+#   ICL_APP_PROGRAM_DIR   helper programs: bin, or <name>.app/Contents/MacOS
+#   ICL_APP_DATA_DIR      data files: bin, or <name>.app/Contents/Resources. Do not put data in
+#                         Contents/MacOS, because codesign accepts only signed code there. The program
+#                         finds it at applicationDirPath() on Windows and Linux, and at ../Resources on macOS
+#
 # The target's OUTPUT_NAME is used as <name> when it is set. Call project() with VERSION and
 # HOMEPAGE_URL first. There are no placeholders: BUNDLE_IDENTIFIER is required.
 
 include_guard(GLOBAL)
 include("${CMAKE_CURRENT_LIST_DIR}/IclNotices.cmake")
 
+# Writes the property list template with the sentences that macOS shows. CMake fills in the MACOSX_BUNDLE names.
+# Reads ARG_LOCAL_NETWORK_USAGE and ARG_DOCUMENTS_USAGE of icl_install_qt_app.
+function(_icl_write_info_plist target)
+    set(usage "")
+    foreach(pair IN ITEMS LOCAL_NETWORK_USAGE:NSLocalNetworkUsageDescription
+                          DOCUMENTS_USAGE:NSDocumentsFolderUsageDescription)
+        string(REPLACE ":" ";" pair "${pair}")
+        list(GET pair 0 argument)
+        list(GET pair 1 key)
+        if(ARG_${argument})
+            string(REPLACE "&" "&amp;" text "${ARG_${argument}}")
+            string(REPLACE "<" "&lt;" text "${text}")
+            string(APPEND usage "  <key>${key}</key>\n  <string>${text}</string>\n")
+        endif()
+    endforeach()
+    if(NOT usage)
+        return() # CMake's own template is sufficient
+    endif()
+    set(head [[<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>English</string>
+  <key>CFBundleExecutable</key>
+  <string>${MACOSX_BUNDLE_EXECUTABLE_NAME}</string>
+  <key>CFBundleIconFile</key>
+  <string>${MACOSX_BUNDLE_ICON_FILE}</string>
+  <key>CFBundleIdentifier</key>
+  <string>${MACOSX_BUNDLE_GUI_IDENTIFIER}</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>CFBundleName</key>
+  <string>${MACOSX_BUNDLE_BUNDLE_NAME}</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>${MACOSX_BUNDLE_SHORT_VERSION_STRING}</string>
+  <key>CFBundleVersion</key>
+  <string>${MACOSX_BUNDLE_BUNDLE_VERSION}</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+  <key>NSHumanReadableCopyright</key>
+  <string>${MACOSX_BUNDLE_COPYRIGHT}</string>
+  <key>NSPrincipalClass</key>
+  <string>NSApplication</string>
+]])
+    set(plist "${CMAKE_CURRENT_BINARY_DIR}/${target}-Info.plist.in")
+    file(WRITE "${plist}" "${head}${usage}</dict>\n</plist>\n")
+    set_target_properties(${target} PROPERTIES MACOSX_BUNDLE_INFO_PLIST "${plist}")
+endfunction()
+
 function(icl_install_qt_app target)
-    cmake_parse_arguments(ARG "" "BUNDLE_IDENTIFIER;DISPLAY_NAME" "NOTICE_EXCLUDE;NOTICE_PACKAGES" ${ARGN})
+    cmake_parse_arguments(ARG "" "BUNDLE_IDENTIFIER;DISPLAY_NAME;LOCAL_NETWORK_USAGE;DOCUMENTS_USAGE" "NOTICE_EXCLUDE;NOTICE_PACKAGES" ${ARGN})
     if(NOT TARGET ${target})
         message(FATAL_ERROR "icl_install_qt_app: '${target}' is not a target")
     endif()
@@ -51,6 +120,21 @@ function(icl_install_qt_app target)
         MACOSX_BUNDLE_BUNDLE_NAME "${ARG_DISPLAY_NAME}"
         MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
         MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}")
+
+    _icl_write_info_plist(${target})
+
+    get_target_property(is_window_program ${target} WIN32_EXECUTABLE)
+    if(is_window_program MATCHES "NOTFOUND$")
+        set_target_properties(${target} PROPERTIES WIN32_EXECUTABLE ON)
+    endif()
+
+    if(APPLE)
+        set(ICL_APP_PROGRAM_DIR "${name}.app/Contents/MacOS" PARENT_SCOPE)
+        set(ICL_APP_DATA_DIR "${name}.app/Contents/Resources" PARENT_SCOPE)
+    else()
+        set(ICL_APP_PROGRAM_DIR bin PARENT_SCOPE)
+        set(ICL_APP_DATA_DIR bin PARENT_SCOPE)
+    endif()
 
     install(TARGETS ${target}
         BUNDLE DESTINATION .

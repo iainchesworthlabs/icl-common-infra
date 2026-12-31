@@ -162,5 +162,52 @@ class Config(unittest.TestCase):
             self.assertEqual(c.main(["--root", empty]), 2)
 
 
+class ManySections(unittest.TestCase):
+    """A repository with src/platform/<os>/ in each library and application."""
+
+    CONFIG = {
+        "platform_dirs": ["libs/*/src/platform", "apps/*/src/platform"],
+        "required_platforms": ["windows", "linux"],
+        "scan_roots": ["libs", "apps", "tests", "cmake"],
+    }
+
+    def tree(self) -> Tree:
+        tree = Tree(self)
+        tree.write("libs/link/CMakeLists.txt", "add_library(link)\nicl_platform_sources(link)\n")
+        tree.write("libs/link/src/platform/windows/link.cpp", "#include <windows.h>\n")
+        tree.write("libs/link/src/platform/windows/platform.cmake", "if(WIN32)\nendif()\n")
+        tree.write("libs/link/src/platform/linux/link.cpp", "#include <unistd.h>\n")
+        tree.write("libs/link/src/platform/posix/socket.cpp", "#include <sys/socket.h>\n")
+        tree.write("tests/platform/posix/shell.cpp", "#include <unistd.h>\n")
+        return tree
+
+    def test_clean_tree_passes(self):
+        self.assertEqual(self.tree().run(**self.CONFIG), [])
+
+    def test_os_code_outside_the_sections_is_flagged(self):
+        tree = self.tree()
+        tree.write("libs/link/src/link.cpp", "#include <unistd.h>\n")
+        tree.write("apps/tool/CMakeLists.txt", "if(APPLE)\nendif()\n")
+        self.assertEqual(
+            {(v.rule, v.path) for v in tree.run(**self.CONFIG)},
+            {("os-header", "libs/link/src/link.cpp"), ("cmake-os", "apps/tool/CMakeLists.txt")},
+        )
+
+    def test_section_that_cmake_does_not_choose_is_flagged(self):
+        tree = self.tree()
+        tree.write("libs/link/CMakeLists.txt", "add_library(link)\n# icl_platform_sources(link)\n")
+        self.assertEqual([(v.rule, v.path) for v in tree.run(**self.CONFIG)], [("unwired", "libs/link/src/platform")])
+
+    def test_unknown_and_missing_platforms_are_flagged(self):
+        tree = self.tree()
+        tree.write("apps/tool/CMakeLists.txt", "icl_platform_sources(tool)\n")
+        tree.write("apps/tool/src/platform/linux/a.cpp", "")
+        tree.write("apps/tool/src/platform/unix/a.cpp", "")
+        self.assertEqual(
+            {(v.path, v.text) for v in tree.run(**self.CONFIG)},
+            {("apps/tool/src/platform/unix", "unix is not a platform"), ("apps/tool/src/platform", "no windows/ directory")},
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
