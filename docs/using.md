@@ -491,6 +491,8 @@ jobs:
 - The Policy job starts with the pull request, so it can read the body before the footer is gone and fail. An edit made
   with the Actions token starts no new run: re-run the failed job, which reads the body again. The next push, or marking
   a draft ready, does the same.
+- In a private repository the Policy job cannot read the body again. There, if a workflow of the repository calls
+  `strip-footers.yml` or `strip-pr-footer.yml`, the check leaves out the same lines from the body in the event.
 - A pull request from a fork, and one that Dependabot opened, keeps its body, because the token is read-only there.
 - Commits are not touched. A squash merge that takes its message from the pull request body gets the clean text; the
   text check refuses the lines in a commit.
