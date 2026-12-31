@@ -109,6 +109,7 @@ class Plan(unittest.TestCase):
                 cache(1, f"vcpkg-tool-Linux-X64-2026-06-01-{HEX16}", "refs/heads/develop", "2026-10-01T00:00:00Z"),
                 cache(2, "vcpkg-tool-Linux-X64-2026-09-26-fedcba9876543210", "refs/heads/develop", "2026-10-02T00:00:00Z"),
                 cache(3, f"vcpkg-tool-macOS-ARM64-2026-06-01-{HEX16}", "refs/heads/develop", "2026-10-01T00:00:00Z"),
+                cache(4, f"vcpkg-tool-LinuxSelfHosted-X64-2026-06-01-{HEX16}", "refs/heads/develop", "2026-10-01T00:00:00Z"),
             ],
             ["refs/heads/develop"],
             "--grace-minutes",

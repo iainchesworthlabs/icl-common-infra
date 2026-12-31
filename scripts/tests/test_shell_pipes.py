@@ -111,6 +111,34 @@ class BootstrapVcpkg(unittest.TestCase):
         self.assertIn("vcpkg package management program version 2099-01-01-fake", lines)
         self.assertFalse([ln for ln in lines if "LICENSE" in ln], "only the first line is printed")
 
+    def test_a_self_hosted_runner_has_its_own_cache_keys(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            keys = {}
+            for kind in ("github-hosted", "self-hosted"):
+                temp = Path(tmp) / kind
+                vcpkg = temp / "vcpkg"
+                (vcpkg / "scripts").mkdir(parents=True)
+                (vcpkg / ".git").mkdir()
+                (vcpkg / "scripts" / "vcpkg-tool-metadata.txt").write_text(
+                    "VCPKG_TOOL_RELEASE_TAG=2099-01-01\n", encoding="utf-8", newline="\n")
+                retry = temp / "retry.sh"
+                retry.write_text("exit 0\n", encoding="utf-8", newline="\n")
+                script = temp / "clone.sh"
+                # A function takes the place of git, so that nothing is cloned.
+                script.write_text("git() { :; }\n" + step_script(self.ACTION, "Clone vcpkg"),
+                                  encoding="utf-8", newline="\n")
+                output = temp / "output"
+                env = dict(os.environ, RUNNER_TEMP=temp.as_posix(), VCPKG_COMMIT="0" * 40, FORK_URL="none",
+                           RETRY=retry.as_posix(), RUNNER_OS="Linux", RUNNER_ARCH="X64", RUNNER_ENVIRONMENT=kind,
+                           GITHUB_ENV=(temp / "env").as_posix(), GITHUB_OUTPUT=output.as_posix())
+                done = subprocess.run([BASH, "-eo", "pipefail", script.as_posix()], env=env,
+                                      capture_output=True, text=True, check=False, timeout=60)
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                keys[kind] = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
+        self.assertEqual(keys["github-hosted"]["platform"], "Linux-X64")
+        self.assertEqual(keys["self-hosted"]["platform"], "LinuxSelfHosted-X64")
+        self.assertTrue(keys["self-hosted"]["tool_key"].startswith("vcpkg-tool-LinuxSelfHosted-X64-2099-01-01-"))
+
 
 if __name__ == "__main__":
     unittest.main()
