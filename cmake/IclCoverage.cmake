@@ -43,7 +43,8 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_COMPILER_FRONTEND_VARIAN
     endif()
     target_link_libraries(icl_coverage INTERFACE "${ICL_CLANG_PROFILE_RUNTIME}")
 elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
-    target_compile_options(icl_coverage INTERFACE --coverage -fno-inline)
+    # Without atomic updates, a program with threads can write counts that gcovr rejects as negative.
+    target_compile_options(icl_coverage INTERFACE --coverage -fno-inline -fprofile-update=atomic)
     target_link_options(icl_coverage INTERFACE --coverage)
 else()
     message(FATAL_ERROR

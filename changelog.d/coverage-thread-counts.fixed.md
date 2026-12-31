@@ -1,0 +1,1 @@
+**Coverage counts are correct in programs with threads.** `IclCoverage.cmake` now adds `-fprofile-update=atomic` for GCC and Clang. Before, two threads that updated one counter could write a negative count, and gcovr stopped. An instrumented build can be slower.
