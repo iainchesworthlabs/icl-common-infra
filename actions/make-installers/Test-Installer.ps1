@@ -8,7 +8,7 @@
 #   Test-Installer.ps1 -Installer <setup program> -Package <icl-package.json> [-Previous <setup program>]
 #
 #   install      the programs, the Start menu entries and the Installed apps entry are there, and each program
-#                with a window starts with no Qt on the path
+#                with a window has an icon and a description, and starts with no Qt on the path
 #   in use       while a program runs from the folder, the setup program and the uninstaller stop with the
 #                exit code 5 and change nothing
 #   repeat       a second install gives the same result, and keeps a file that is not from the setup program
@@ -47,6 +47,16 @@ function Invoke-Bounded([string]$File, [string[]]$Arguments, [int]$Expected, [st
     Write-Host "  ok    $What (exit code $Expected)"
 }
 
+Add-Type -Namespace Icl -Name Shell -MemberDefinition @'
+[DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+public static extern uint ExtractIconEx(string file, int index, IntPtr large, IntPtr small, uint count);
+'@
+
+# Without an icon of its own, a program gets the default icon of Windows in the Start menu and in Installed apps.
+function Assert-Icon([string]$File) {
+    if ([Icl.Shell]::ExtractIconEx($File, -1, [IntPtr]::Zero, [IntPtr]::Zero, 0) -eq 0) { throw "$File has no icon." }
+}
+
 function Assert-Installed([string]$When) {
     foreach ($file in $files + $uninstaller) {
         if (-not (Test-Path -LiteralPath $file)) { throw "$file is missing after the $When." }
@@ -56,14 +66,16 @@ function Assert-Installed([string]$When) {
         if (-not (Test-Path -LiteralPath $link)) { throw "The Start menu has no '$($window.title)' after the $When." }
         $target = (New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath
         if ($target -ne (Join-Path $folder "bin\$($window.program).exe")) { throw "'$($window.title)' starts $target." }
+        Assert-Icon $target
+        if (-not (Get-Item -LiteralPath $target).VersionInfo.FileDescription) { throw "$target has no description." }
     }
     $entry = Get-ItemProperty -LiteralPath $key
     if ($entry.DisplayName -ne $about.display_name -or $entry.DisplayVersion -ne $about.version) {
         throw "Installed apps shows '$($entry.DisplayName)' '$($entry.DisplayVersion)' after the $When."
     }
-    if (-not (Test-Path -LiteralPath ($entry.DisplayIcon.Trim('"') -replace ',\d+$', '') -PathType Leaf)) {
-        throw "Installed apps has no icon after the $When ('$($entry.DisplayIcon)')."
-    }
+    $icon = $entry.DisplayIcon.Trim('"') -replace ',\d+$', ''
+    if (-not (Test-Path -LiteralPath $icon -PathType Leaf)) { throw "Installed apps has no icon after the $When ('$icon')." }
+    Assert-Icon $icon
     Write-Host "  ok    the programs, the Start menu and Installed apps after the $When"
 }
 

@@ -28,7 +28,9 @@
 #   ICL_ICON              the path of an .ico file
 #
 # A target that has a .manifest source of its own, or the property
-# ICL_NO_WINDOWS_PROGRAM, is left alone.
+# ICL_NO_WINDOWS_PROGRAM, is left alone. qt_add_executable() gives a program a
+# .manifest in the build directory. That one is not the project's own, and this
+# module replaces it.
 # ---------------------------------------------------------------------------
 
 include_guard(GLOBAL)
@@ -43,8 +45,20 @@ function(_icl_windows_program target)
     get_target_property(type ${target} TYPE)
     get_target_property(skip ${target} ICL_NO_WINDOWS_PROGRAM)
     get_target_property(sources ${target} SOURCES)
-    if(NOT type STREQUAL "EXECUTABLE" OR skip OR sources MATCHES "\\.manifest(;|$)")
+    if(NOT type STREQUAL "EXECUTABLE" OR skip)
         return()
+    endif()
+    set(manifests "${sources}")
+    list(FILTER manifests INCLUDE REGEX "\\.manifest$")
+    foreach(manifest IN LISTS manifests)
+        cmake_path(IS_PREFIX CMAKE_BINARY_DIR "${manifest}" NORMALIZE is_generated)
+        if(NOT is_generated)
+            return()
+        endif()
+        list(REMOVE_ITEM sources "${manifest}")
+    endforeach()
+    if(manifests)
+        set_property(TARGET ${target} PROPERTY SOURCES "${sources}")
     endif()
 
     get_target_property(name ${target} OUTPUT_NAME)

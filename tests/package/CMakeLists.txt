@@ -9,7 +9,14 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../../cmake")
 set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreaded) # The test computer possibly has no C++ runtime
 add_executable(demo-window main.cpp)
 set_target_properties(demo-window PROPERTIES MACOSX_BUNDLE ON MACOSX_BUNDLE_BUNDLE_NAME "Demo Window"
-    MACOSX_BUNDLE_GUI_IDENTIFIER com.iainchesworthlabs.demo-window)
+    MACOSX_BUNDLE_GUI_IDENTIFIER com.iainchesworthlabs.demo-window
+    ICL_ICON "${CMAKE_CURRENT_SOURCE_DIR}/demo-window.ico")
+include(IclWindowsProgram)
+if(APPLE)
+    target_sources(demo-window PRIVATE demo-window.icns)
+    set_source_files_properties(demo-window.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+    set_target_properties(demo-window PROPERTIES MACOSX_BUNDLE_ICON_FILE demo-window.icns)
+endif()
 add_executable(demo_command main.cpp)
 add_executable(demo_helper main.cpp)
 install(TARGETS demo-window demo_command BUNDLE DESTINATION . RUNTIME DESTINATION bin)
@@ -31,5 +38,5 @@ endif()
 include(IclPackage)
 # The licence is that of the repository.
 set(PROJECT_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../..")
-icl_package(NAME icl-demo DISPLAY_NAME "ICL Demo"
+icl_package(NAME icl-demo DISPLAY_NAME "ICL Demo" ICON "${CMAKE_CURRENT_SOURCE_DIR}/demo-window.ico"
     WINDOW_PROGRAMS demo-window COMMAND_PROGRAMS demo_command OTHER_PROGRAMS example/demo_helper)
