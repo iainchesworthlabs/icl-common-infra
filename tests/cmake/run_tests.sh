@@ -163,14 +163,14 @@ icl_install_qt_app(app BUNDLE_IDENTIFIER org.example.demo DISPLAY_NAME Demo
     LOCAL_NETWORK_USAGE "Demo connects to the box & shows its data."
     NOTICE_EXCLUDE catch2)
 get_target_property(window app WIN32_EXECUTABLE)
-message(STATUS "WINDOW=\${window} DIRS=\${ICL_APP_PROGRAM_DIR},\${ICL_APP_DATA_DIR}")
+message(STATUS "WINDOW=\${window} DIRS=\${ICL_APP_PROGRAM_DIR},\${ICL_APP_DATA_DIR} BUILD=\${ICL_APP_BUILD_DATA_DIR}")
 CM
 git -C "$work/qtapp" init -q && git -C "$work/qtapp" -c user.name=t -c user.email=t@example.org add -A \
   && git -C "$work/qtapp" -c user.name=t -c user.email=t@example.org commit -q -m init
 commit="$(git -C "$work/qtapp" rev-parse HEAD)"
 cmake -S "$work/qtapp" -B "$work/qtapp-b" -DVCPKG_INSTALLED_DIR="$work/qtapp" -DVCPKG_TARGET_TRIPLET=vcpkg >"$work/qtapp.log" \
   || fail "qt app: configure"
-grep -q "WINDOW=ON DIRS=bin,bin" "$work/qtapp.log" || fail "qt app: window program and directories"
+grep -qF "WINDOW=ON DIRS=bin,bin BUILD=\$<TARGET_FILE_DIR:app>" "$work/qtapp.log" || fail "qt app: window program and directories"
 python3 - "$work/qtapp-b/app-Info.plist.in" <<'PY' || fail "qt app: property list"
 import plistlib, sys
 with open(sys.argv[1], "rb") as file:

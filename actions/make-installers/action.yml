@@ -1,0 +1,176 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Make the installers
+description: >-
+  Makes, signs and tests the installers of a project that calls icl_package() (cmake/IclPackage.cmake): a setup
+  program on Windows, a .deb and an .rpm on Linux, and a disk image on macOS. The test installs each one, starts
+  its programs and removes it: on the Windows runner itself, in clean containers on Linux (needs docker), and
+  from the mounted image on macOS. Use it in the release workflow, after the programs are built, installed to
+  `stage` and signed.
+
+inputs:
+  build-dir:
+    description: The CMake build directory, for example build/linux-release.
+    required: true
+  config:
+    description: The configuration of a multi-config build, for example Release. Empty for a single-config build.
+    default: ""
+  stage:
+    description: >-
+      The installed tree to pack on Windows and Linux. On Windows its programs must have their signatures already.
+    default: stage
+  output:
+    description: The folder that gets the installers.
+    default: dist
+  sign-mode:
+    description: false, test or production, for the uninstaller and the setup program. See the sign-windows action.
+    default: "false"
+  pfx-base64:
+    description: Base64 of the leaf PFX, for test mode.
+    default: ""
+  pfx-password:
+    description: Password of the PFX, for test mode.
+    default: ""
+  nsis-version:
+    description: The version of the Chocolatey package of NSIS.
+    default: "3.13.0"
+  images:
+    description: The container images that test the Linux packages. The first ones are the oldest supported systems.
+    default: ubuntu:24.04 debian:13 ubuntu:26.04 fedora:44
+
+runs:
+  using: composite
+  steps:
+    # ---- Windows ----
+    - name: Install NSIS
+      if: runner.os == 'Windows'
+      shell: pwsh
+      env:
+        NSIS_VERSION: ${{ inputs.nsis-version }}
+      run: |
+        choco install nsis --version $env:NSIS_VERSION --yes --no-progress --limit-output
+        if ($LASTEXITCODE -ne 0) { throw "choco install nsis $env:NSIS_VERSION failed ($LASTEXITCODE)." }
+        $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS'
+        # The package 3.13.0 is the release that makensis calls v3.13.
+        $reported = (& "$nsis/makensis.exe" /VERSION).Trim()
+        if ($reported -ne ('v' + ($env:NSIS_VERSION -replace '\.0$', ''))) { throw "makensis is $reported, not $env:NSIS_VERSION." }
+    - name: List the DLLs of NSIS
+      id: nsis
+      if: runner.os == 'Windows' && inputs.sign-mode != 'false'
+      shell: pwsh
+      run: |
+        $parts = (New-Item -ItemType Directory -Force -Path (Join-Path $env:RUNNER_TEMP 'nsis-parts')).FullName
+        foreach ($kind in 'x86-unicode', 'x86-ansi') {
+            Copy-Item -Recurse (Join-Path ${env:ProgramFiles(x86)} "NSIS/Plugins/$kind") $parts
+        }
+        $files = (Get-ChildItem $parts -Recurse -Filter *.dll).FullName -join "`n"
+        "files<<EOF`n$files`nEOF" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+        "parts=$($parts -replace '\\', '/')" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+    - name: Sign the DLLs of NSIS
+      if: runner.os == 'Windows' && inputs.sign-mode != 'false'
+      uses: iainchesworthlabs/icl-common-infra/actions/sign-windows@4e9c781548ab78e34b88cf71c725a96f402459a5 # v0.1.50
+      with:
+        mode: ${{ inputs.sign-mode }}
+        files: ${{ steps.nsis.outputs.files }}
+        rename: "false"
+        pfx-base64: ${{ inputs.pfx-base64 }}
+        pfx-password: ${{ inputs.pfx-password }}
+    # NSIS makes the uninstaller while it makes the setup program, so the first run only writes it out.
+    - name: Make the uninstaller to sign
+      if: runner.os == 'Windows' && inputs.sign-mode != 'false'
+      shell: bash
+      env:
+        BUILD_DIR: ${{ inputs.build-dir }}
+        CONFIG: ${{ inputs.config }}
+        STAGE: ${{ inputs.stage }}
+        PARTS: ${{ steps.nsis.outputs.parts }}
+      run: |
+        set -euo pipefail
+        "$GITHUB_ACTION_PATH/run_cpack.sh" "$BUILD_DIR" "$CONFIG" "$STAGE" "$RUNNER_TEMP/icl-packages-first" \
+          -D "ICL_NSIS_PLUGINS=$PARTS" -D "ICL_UNINSTALLER_OUT=$PARTS/Uninstall.exe"
+        rm -r "$RUNNER_TEMP/icl-packages-first"
+    - name: Sign the uninstaller
+      if: runner.os == 'Windows' && inputs.sign-mode != 'false'
+      uses: iainchesworthlabs/icl-common-infra/actions/sign-windows@4e9c781548ab78e34b88cf71c725a96f402459a5 # v0.1.50
+      with:
+        mode: ${{ inputs.sign-mode }}
+        files: ${{ steps.nsis.outputs.parts }}/Uninstall.exe
+        rename: "false"
+        pfx-base64: ${{ inputs.pfx-base64 }}
+        pfx-password: ${{ inputs.pfx-password }}
+
+    # ---- Linux ----
+    - name: Install the package tools
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq --no-install-recommends rpm cpio
+
+    # ---- all ----
+    - name: Make the installers
+      id: make
+      shell: bash
+      env:
+        BUILD_DIR: ${{ inputs.build-dir }}
+        CONFIG: ${{ inputs.config }}
+        STAGE: ${{ inputs.stage }}
+        OUTPUT: ${{ inputs.output }}
+        PARTS: ${{ steps.nsis.outputs.parts }}
+      run: |
+        set -euo pipefail
+        options=()
+        if [ -n "$PARTS" ]; then
+          options=(-D "ICL_NSIS_PLUGINS=$PARTS" -D "ICL_UNINSTALLER_SIGNED=$PARTS/Uninstall.exe")
+        fi
+        packages="$RUNNER_TEMP/icl-packages"
+        "$GITHUB_ACTION_PATH/run_cpack.sh" "$BUILD_DIR" "$CONFIG" "$STAGE" "$packages" ${options[@]+"${options[@]}"}
+        mkdir -p "$OUTPUT"
+        for file in "$packages"/*.exe "$packages"/*.deb "$packages"/*.rpm "$packages"/*.dmg; do
+          [ -f "$file" ] || continue
+          cp "$file" "$OUTPUT/"
+          ls -l "$OUTPUT/${file##*/}"
+          case "$file" in
+            *.exe | *.dmg) echo "path=$OUTPUT/${file##*/}" >> "$GITHUB_OUTPUT" ;;
+          esac
+        done
+    # Also gives the file its name: -unsigned or -testsigned.
+    - name: Sign the setup program
+      id: sign
+      if: runner.os == 'Windows'
+      uses: iainchesworthlabs/icl-common-infra/actions/sign-windows@4e9c781548ab78e34b88cf71c725a96f402459a5 # v0.1.50
+      with:
+        mode: ${{ inputs.sign-mode }}
+        files: ${{ steps.make.outputs.path }}
+        pfx-base64: ${{ inputs.pfx-base64 }}
+        pfx-password: ${{ inputs.pfx-password }}
+
+    # ---- tests ----
+    - name: Check that everything in the setup program is signed
+      if: runner.os == 'Windows' && inputs.sign-mode != 'false'
+      shell: pwsh
+      env:
+        INSTALLER: ${{ steps.sign.outputs.files }}
+      run: '& "$env:GITHUB_ACTION_PATH/Test-InstallerSignatures.ps1" -Installer $env:INSTALLER'
+    - name: Install, upgrade and remove the setup program
+      if: runner.os == 'Windows'
+      shell: pwsh
+      env:
+        INSTALLER: ${{ steps.sign.outputs.files }}
+        BUILD_DIR: ${{ inputs.build-dir }}
+      run: '& "$env:GITHUB_ACTION_PATH/Test-Installer.ps1" -Installer $env:INSTALLER -Package "$env:BUILD_DIR/icl-package.json"'
+    - name: Install and remove the .deb and the .rpm in clean containers
+      if: runner.os == 'Linux'
+      shell: bash
+      env:
+        OUTPUT: ${{ inputs.output }}
+        BUILD_DIR: ${{ inputs.build-dir }}
+        ICL_PACKAGE_IMAGES: ${{ inputs.images }}
+      run: bash "$GITHUB_ACTION_PATH/test_linux_packages.sh" "$OUTPUT" "$BUILD_DIR/icl-package.json"
+    - name: Start the programs from the disk image
+      if: runner.os == 'macOS'
+      shell: bash
+      env:
+        IMAGE: ${{ steps.make.outputs.path }}
+        BUILD_DIR: ${{ inputs.build-dir }}
+      run: bash "$GITHUB_ACTION_PATH/test_disk_image.sh" "$IMAGE" "$BUILD_DIR/icl-package.json"

@@ -352,7 +352,8 @@ icl_install_qt_app(snake_app
 
 A program that connects to the local network or writes to Documents also gives the sentence that macOS shows
 (`LOCAL_NETWORK_USAGE`, `DOCUMENTS_USAGE`). For other files of the program, install helper programs to
-`${ICL_APP_PROGRAM_DIR}` and data to `${ICL_APP_DATA_DIR}`, which the call sets. On Windows the program opens no console
+`${ICL_APP_PROGRAM_DIR}` and data to `${ICL_APP_DATA_DIR}`, which the call sets. A target that copies the data into the build tree uses
+`${ICL_APP_BUILD_DATA_DIR}`. On Windows the program opens no console
 (`WIN32_EXECUTABLE`), unless the target sets that property itself. A window program shows the text of `--help` in a message
 box, so a test that starts it with `--help` sets `QT_COMMAND_LINE_PARSER_NO_GUI_MESSAGE_BOXES=1`.
 
@@ -399,6 +400,44 @@ Each is pinned by commit, like the others.
 
 `docs/ios-signing.md` is the guide to the three iOS actions: the Apple portal, the secrets, a worked job and the
 lessons of the first project to use them. The standard's 7.7 lists what a phone version needs of the project itself.
+
+## Installers
+
+A desktop project gets its installers from `icl_package` (`cmake/IclPackage.cmake`) and the action `make-installers`. They have the
+shape of the installers of Virtual Serial Studio and ARINC Data Loader.
+
+| System | File | What it does |
+|---|---|---|
+| Windows | a setup program (NSIS) | Installs for all users in `%ProgramFiles%`, with Start menu entries and an entry in Installed apps. An upgrade removes the earlier version first. It never closes a program that runs: it asks the person to do that, and a silent run stops with the exit code 5. `/S` is the silent run |
+| Linux | a `.deb` and an `.rpm` | The tree in `/opt/<name>` with its own Qt, links in `/usr/bin`, and the launcher entries and icons |
+| macOS | a disk image | The bundles, and a link to Applications |
+
+An uninstall keeps the files that the programs wrote for the person. No installer adds a firewall rule or changes a group or the PATH.
+
+Put the call last in the top-level `CMakeLists.txt`:
+
+```cmake
+include(IclPackage)
+icl_package(NAME my-program DISPLAY_NAME "My Program" ICON "${PROJECT_SOURCE_DIR}/assets/my-program.ico"
+    WINDOW_PROGRAMS my-program)
+```
+
+Each window program needs `<program>.desktop` in `share/applications` and an icon with the same name. `icl_program_mark` installs the two.
+In the release workflow, configure with `-DICL_RELEASE_VERSION=<version of the tag>`, install to `stage`, sign the programs there, then:
+
+```yaml
+      - name: Make the installers
+        uses: iainchesworthlabs/icl-common-infra/actions/make-installers@<sha> # v0.1.N
+        with:
+          build-dir: build/${{ matrix.preset }}
+          config: ${{ matrix.config }}
+          sign-mode: ${{ vars.SIGN_WINDOWS || 'false' }}
+          pfx-base64: ${{ secrets.WIN_TESTSIGN_PFX_BASE64 }}
+          pfx-password: ${{ secrets.WIN_TESTSIGN_PFX_PASSWORD }}
+```
+
+The action puts the installers in `dist`. It installs, starts, upgrades and removes them on the runner or in clean containers, so a
+system library that the package does not ask for stops the release. Add such a library with `DEB_DEPENDS` and `RPM_LIBRARIES`.
 
 ## Release notes
 
