@@ -93,3 +93,8 @@ echo "==> Installing the Qt runtime packages"
 if ! install_from_cache || ! dpkg -s "${PACKAGES[@]}" >/dev/null 2>&1; then
     apt_retry "${PACKAGES[@]}"
 fi
+
+# scripts/kept_packages.sh reads this in the next job of a self-hosted runner.
+if [ -n "${DEB_DIR:-}" ]; then
+    { sha256sum < "$0"; printf '%s\n' "${PACKAGES[@]}"; } > "$DEB_DIR/.installed"
+fi

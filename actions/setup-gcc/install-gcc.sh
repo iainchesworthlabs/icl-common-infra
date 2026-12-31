@@ -215,7 +215,9 @@ EOF
 
 echo "==> Installing GCC ${GCC_VERSION} toolchain"
 
-if ! install_from_cache; then
+PACKAGES=("gcc-${GCC_VERSION}" "g++-${GCC_VERSION}")
+
+if [ "${ICL_PACKAGES_KEPT:-}" != true ] && ! install_from_cache; then
 
 # Ubuntu 26.04 LTS (Resolute Raccoon) ships gcc-16/g++-16, but in the
 # `universe` component rather than `main` (unlike gcc-15, which was in main
@@ -234,9 +236,7 @@ if ! apt-cache show "gcc-${GCC_VERSION}" >/dev/null 2>&1; then
     add_toolchain_ppa
 fi
 
-apt_retry \
-    "gcc-${GCC_VERSION}" \
-    "g++-${GCC_VERSION}"
+apt_retry "${PACKAGES[@]}"
 fi
 
 # Set up alternatives so gcc/g++/gcov all point to the correct version
@@ -256,3 +256,8 @@ echo "==> GCC $gcc_first installed"
 echo "==> gcov $gcov_first installed"
 grep -q "${GCC_VERSION}" <<< "$gcc_first" || { echo "ERROR: gcc version mismatch"; exit 1; }
 grep -q "${GCC_VERSION}" <<< "$gcov_first" || { echo "ERROR: gcov version mismatch"; exit 1; }
+
+# scripts/kept_packages.sh reads this in the next job of a self-hosted runner.
+if [ "${ICL_PACKAGES_KEPT:-}" != true ] && [ -n "$DEB_DIR" ]; then
+    { sha256sum < "$0"; printf '%s\n' "${PACKAGES[@]}"; } > "$DEB_DIR/.installed"
+fi

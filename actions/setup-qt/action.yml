@@ -81,16 +81,24 @@ runs:
         release="$(. /etc/os-release && printf '%s' "$ID$VERSION_ID")"
         echo "image=$release-${ImageVersion:-week-$(date -u +%G-%V)}" >> "$GITHUB_OUTPUT"
 
+    - name: Look for packages that this runner kept
+      id: kept
+      if: steps.deps.outcome == 'success'
+      shell: bash
+      env:
+        DEB_DIR: ${{ steps.deps.outputs.debdir }}
+      run: bash "$GITHUB_ACTION_PATH/../../scripts/kept_packages.sh" "$DEB_DIR" "$GITHUB_ACTION_PATH/install-deps.sh" | tee -a "$GITHUB_OUTPUT"
+
     - name: Restore the package cache
       id: debs
-      if: steps.deps.outcome == 'success'
+      if: steps.deps.outcome == 'success' && steps.kept.outputs.kept != 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.deps.outputs.debdir }}
         key: apt-debs-${{ runner.os }}-${{ runner.arch }}-qt-deps-${{ steps.aptkey.outputs.image }}
 
     - name: Install the Qt runtime packages
-      if: steps.deps.outcome == 'success'
+      if: steps.deps.outcome == 'success' && steps.kept.outputs.kept != 'true'
       shell: bash
       env:
         ICL_DEB_CACHE: ${{ steps.deps.outputs.debdir }}
@@ -113,8 +121,31 @@ runs:
       run: |
         if [ -e "$DEB_DIR/.new" ]; then echo "new=true" >> "$GITHUB_OUTPUT"; fi
 
+    # Other targets and architectures set more variables, so only the kit for the runner's own system is kept.
+    - name: Look for a Qt kit that this runner kept
+      id: kit
+      if: >-
+        runner.environment == 'self-hosted' && steps.pins.outputs.version != '' && inputs.host == ''
+        && inputs.target == 'desktop' && inputs.arch == ''
+      shell: bash
+      env:
+        VERSION: ${{ steps.pins.outputs.version }}
+        MODULES: ${{ inputs.modules }}
+      run: | # zizmor: ignore[github-env] the script writes only the paths of the kit that it found under the runner's home
+        python3 "$GITHUB_ACTION_PATH/../../scripts/kept_qt.py" find "$VERSION" "$MODULES" | tee -a "$GITHUB_OUTPUT"
+
+    # Only a Python from actions/setup-python counts (it sets pythonLocation): pip cannot install into the system's own.
+    - name: Look for a Python for aqtinstall
+      id: python
+      if: steps.pins.outputs.version != '' && steps.kit.outputs.kept != 'true'
+      shell: bash
+      run: |
+        if [ -n "${pythonLocation:-}" ] && python -c 'import sys; sys.exit(sys.version_info < (3, 10))'; then
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+        fi
+
     - name: Install Qt
-      if: steps.pins.outputs.version != ''
+      if: steps.pins.outputs.version != '' && steps.kit.outputs.kept != 'true'
       uses: jurplel/install-qt-action@a9c63c7c123f3069cff414e7e482d95dfa9d8125 # v4.4.1
       with:
         version: ${{ steps.pins.outputs.version }}
@@ -123,15 +154,26 @@ runs:
         target: ${{ inputs.target }}
         arch: ${{ inputs.arch }}
         host: ${{ inputs.host }}
+        dir: ${{ steps.kit.outputs.dir }}
         cache: true
         install-deps: ${{ steps.deps.outcome == 'success' && 'false' || 'true' }}
+        # By default the action installs a second Python, 3.14 or later: 2 minutes for each job on a Windows runner that
+        # does not keep its tools. aqtinstall needs 3.10, and setup-cmake or the job has already set one up.
+        setup-python: ${{ steps.python.outputs.ready == 'true' && 'false' || 'true' }}
+
+    - name: Keep the Qt kit on this runner
+      if: steps.kit.outputs.kept == 'false'
+      shell: bash
+      env:
+        KIT_DIR: ${{ steps.kit.outputs.dir }}
+      run: python3 "$GITHUB_ACTION_PATH/../../scripts/kept_qt.py" keep "$KIT_DIR"
 
     - name: Save the package cache
       if: >-
         steps.deps.outcome == 'success' && steps.debs.outputs.cache-hit != 'true'
         && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
         && github.ref_name == github.event.repository.default_branch
-        && steps.fresh.outputs.new == 'true'
+        && steps.fresh.outputs.new == 'true' && steps.kept.outputs.kept != 'true'
       continue-on-error: true
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:

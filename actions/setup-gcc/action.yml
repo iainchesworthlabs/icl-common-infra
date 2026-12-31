@@ -51,9 +51,17 @@ runs:
         release="$(. /etc/os-release && printf '%s' "$ID$VERSION_ID")"
         echo "image=$release-${ImageVersion:-week-$(date -u +%G-%V)}" >> "$GITHUB_OUTPUT"
 
+    - name: Look for packages that this runner kept
+      id: kept
+      if: runner.os == 'Linux' && steps.pin.outputs.version != ''
+      shell: bash
+      env:
+        DEB_DIR: ${{ steps.pin.outputs.debdir }}
+      run: bash "$GITHUB_ACTION_PATH/../../scripts/kept_packages.sh" "$DEB_DIR" "$GITHUB_ACTION_PATH/install-gcc.sh" | tee -a "$GITHUB_OUTPUT"
+
     - name: Restore the package cache
       id: debs
-      if: runner.os == 'Linux' && steps.pin.outputs.version != ''
+      if: runner.os == 'Linux' && steps.pin.outputs.version != '' && steps.kept.outputs.kept != 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.pin.outputs.debdir }}
@@ -66,11 +74,12 @@ runs:
       env:
         GCC_VERSION: ${{ steps.pin.outputs.version }}
         ICL_DEB_CACHE: ${{ steps.pin.outputs.debdir }}
+        ICL_PACKAGES_KEPT: ${{ steps.kept.outputs.kept }}
         EXPORT_COMPILER: ${{ inputs.export-compiler }}
       run: | # zizmor: ignore[github-env] the value is the compiler major version pinned in the repository's own toolchain-versions.json
         set -euo pipefail
         # A job in a plain container is root and has no sudo.
-        as_root=(sudo --preserve-env=GCC_VERSION,ICL_DEB_CACHE)
+        as_root=(sudo --preserve-env=GCC_VERSION,ICL_DEB_CACHE,ICL_PACKAGES_KEPT)
         if [ "$(id -u)" -eq 0 ]; then as_root=(); fi
         timeout 900 "${as_root[@]}" bash "$GITHUB_ACTION_PATH/install-gcc.sh"
         if [ "$EXPORT_COMPILER" = "true" ]; then
@@ -94,7 +103,7 @@ runs:
       if: >-
         runner.os == 'Linux' && steps.pin.outputs.version != '' && steps.debs.outputs.cache-hit != 'true'
         && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
-        && github.ref_name == github.event.repository.default_branch && steps.fresh.outputs.new == 'true'
+        && github.ref_name == github.event.repository.default_branch && steps.fresh.outputs.new == 'true' && steps.kept.outputs.kept != 'true'
       continue-on-error: true
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
