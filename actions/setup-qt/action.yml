@@ -121,10 +121,23 @@ runs:
       run: |
         if [ -e "$DEB_DIR/.new" ]; then echo "new=true" >> "$GITHUB_OUTPUT"; fi
 
+    # Other targets and architectures set more variables, so only the kit for the runner's own system is kept.
+    - name: Look for a Qt kit that this runner kept
+      id: kit
+      if: >-
+        runner.environment == 'self-hosted' && steps.pins.outputs.version != '' && inputs.host == ''
+        && inputs.target == 'desktop' && inputs.arch == ''
+      shell: bash
+      env:
+        VERSION: ${{ steps.pins.outputs.version }}
+        MODULES: ${{ inputs.modules }}
+      run: | # zizmor: ignore[github-env] the script writes only the paths of the kit that it found under the runner's home
+        python3 "$GITHUB_ACTION_PATH/../../scripts/kept_qt.py" find "$VERSION" "$MODULES" | tee -a "$GITHUB_OUTPUT"
+
     # Only a Python from actions/setup-python counts (it sets pythonLocation): pip cannot install into the system's own.
     - name: Look for a Python for aqtinstall
       id: python
-      if: steps.pins.outputs.version != ''
+      if: steps.pins.outputs.version != '' && steps.kit.outputs.kept != 'true'
       shell: bash
       run: |
         if [ -n "${pythonLocation:-}" ] && python -c 'import sys; sys.exit(sys.version_info < (3, 10))'; then
@@ -132,7 +145,7 @@ runs:
         fi
 
     - name: Install Qt
-      if: steps.pins.outputs.version != ''
+      if: steps.pins.outputs.version != '' && steps.kit.outputs.kept != 'true'
       uses: jurplel/install-qt-action@a9c63c7c123f3069cff414e7e482d95dfa9d8125 # v4.4.1
       with:
         version: ${{ steps.pins.outputs.version }}
@@ -141,11 +154,19 @@ runs:
         target: ${{ inputs.target }}
         arch: ${{ inputs.arch }}
         host: ${{ inputs.host }}
+        dir: ${{ steps.kit.outputs.dir }}
         cache: true
         install-deps: ${{ steps.deps.outcome == 'success' && 'false' || 'true' }}
         # By default the action installs a second Python, 3.14 or later: 2 minutes for each job on a Windows runner that
         # does not keep its tools. aqtinstall needs 3.10, and setup-cmake or the job has already set one up.
         setup-python: ${{ steps.python.outputs.ready == 'true' && 'false' || 'true' }}
+
+    - name: Keep the Qt kit on this runner
+      if: steps.kit.outputs.kept == 'false'
+      shell: bash
+      env:
+        KIT_DIR: ${{ steps.kit.outputs.dir }}
+      run: python3 "$GITHUB_ACTION_PATH/../../scripts/kept_qt.py" keep "$KIT_DIR"
 
     - name: Save the package cache
       if: >-

@@ -656,6 +656,9 @@ an earlier job, they do not restore the package cache and do not start `apt`. Af
 delete the old `.deb` files and install again. `scripts/kept_packages.sh` decides this from the file `.installed` in
 `~/.cache/icl-apt/<name>`.
 
+`setup-qt` keeps the Qt kit in `~/.cache/icl-qt`, about 1.5 GB for each combination of version and modules. The next job uses it if
+the number and the size of its files did not change. A kit that no job used for 14 days is deleted.
+
 `setup-qt` uses the Python of an earlier `setup-python` or `setup-cmake` step. Without one, `install-qt-action` installs its own.
 
 ## Tests in phases
