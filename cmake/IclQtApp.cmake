@@ -34,6 +34,9 @@
 #   ICL_APP_DATA_DIR      data files: bin, or <name>.app/Contents/Resources. Do not put data in
 #                         Contents/MacOS, because codesign accepts only signed code there. The program
 #                         finds it at applicationDirPath() on Windows and Linux, and at ../Resources on macOS
+#   ICL_APP_BUILD_DATA_DIR  the same place in the build tree, for a target that copies the data there. The
+#                         install rules copy the complete bundle, so data in Contents/MacOS of the build tree
+#                         also comes into the package
 #
 # The target's OUTPUT_NAME is used as <name> when it is set. Call project() with VERSION and
 # HOMEPAGE_URL first. There are no placeholders: BUNDLE_IDENTIFIER is required.
@@ -131,9 +134,11 @@ function(icl_install_qt_app target)
     if(APPLE)
         set(ICL_APP_PROGRAM_DIR "${name}.app/Contents/MacOS" PARENT_SCOPE)
         set(ICL_APP_DATA_DIR "${name}.app/Contents/Resources" PARENT_SCOPE)
+        set(ICL_APP_BUILD_DATA_DIR "$<TARGET_BUNDLE_CONTENT_DIR:${target}>/Resources" PARENT_SCOPE)
     else()
         set(ICL_APP_PROGRAM_DIR bin PARENT_SCOPE)
         set(ICL_APP_DATA_DIR bin PARENT_SCOPE)
+        set(ICL_APP_BUILD_DATA_DIR "$<TARGET_FILE_DIR:${target}>" PARENT_SCOPE)
     endif()
 
     install(TARGETS ${target}

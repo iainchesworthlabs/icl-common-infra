@@ -352,7 +352,8 @@ icl_install_qt_app(snake_app
 
 A program that connects to the local network or writes to Documents also gives the sentence that macOS shows
 (`LOCAL_NETWORK_USAGE`, `DOCUMENTS_USAGE`). For other files of the program, install helper programs to
-`${ICL_APP_PROGRAM_DIR}` and data to `${ICL_APP_DATA_DIR}`, which the call sets. On Windows the program opens no console
+`${ICL_APP_PROGRAM_DIR}` and data to `${ICL_APP_DATA_DIR}`, which the call sets. A target that copies the data into the build tree uses
+`${ICL_APP_BUILD_DATA_DIR}`. On Windows the program opens no console
 (`WIN32_EXECUTABLE`), unless the target sets that property itself. A window program shows the text of `--help` in a message
 box, so a test that starts it with `--help` sets `QT_COMMAND_LINE_PARSER_NO_GUI_MESSAGE_BOXES=1`.
 

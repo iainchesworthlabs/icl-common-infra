@@ -15,9 +15,10 @@ install(TARGETS demo-window demo_command BUNDLE DESTINATION . RUNTIME DESTINATIO
 install(TARGETS demo_helper RUNTIME DESTINATION bin/example)
 install(FILES "${PROJECT_SOURCE_DIR}/../../LICENSE" DESTINATION share/doc/demo-window)
 if(APPLE)
-    # macdeployqt does this for a real program.
+    # macdeployqt signs a real program, then the install rules add files to the bundle.
     install(CODE "execute_process(COMMAND codesign --force --sign - \"\${CMAKE_INSTALL_PREFIX}/demo-window.app\"
         COMMAND_ERROR_IS_FATAL ANY)")
+    install(FILES "${PROJECT_SOURCE_DIR}/../../LICENSE" DESTINATION demo-window.app/Contents/Resources/doc)
 elseif(NOT WIN32)
     install(FILES demo-window.desktop DESTINATION share/applications)
     install(FILES demo-window.svg DESTINATION share/icons/hicolor/scalable/apps)

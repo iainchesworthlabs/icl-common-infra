@@ -270,6 +270,12 @@ function(icl_package)
         set(CPACK_GENERATOR DragNDrop)
         set(CPACK_DMG_FORMAT UDZO)
         set(CPACK_DMG_VOLUME_NAME "${ARG_DISPLAY_NAME} ${ICL_RELEASE_VERSION}")
+        # macdeployqt signs a bundle before the install rules add the licences and the data to it, and each new
+        # file breaks the signature. A Mac with Apple silicon starts no program without a signature.
+        foreach(program IN LISTS ARG_WINDOW_PROGRAMS)
+            install(CODE "execute_process(COMMAND codesign --force --deep --sign -
+                \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${program}.app\" COMMAND_ERROR_IS_FATAL ANY)")
+        endforeach()
     else()
         _icl_package_linux()
         set(install_prefix "/opt/${ARG_NAME}")
