@@ -123,10 +123,16 @@ runs:
         meta="$VCPKG_DIR/scripts/vcpkg-tool-metadata.txt"
         tag="$(sed -n 's/^VCPKG_TOOL_RELEASE_TAG=//p' "$meta" | tr -d '\r')"
         hash="$(sha256sum "$meta" | cut -c1-16)"
+        # actions/cache stores each path relative to the workspace. A GitHub runner has its workspace three folders
+        # below $HOME, and a self-hosted runner can have it on another disk. There, an entry from a GitHub runner
+        # unpacks outside $HOME or fails ("tar: ../../../.cache/vcpkg: Cannot mkdir"). Thus the two do not share entries.
+        platform="$RUNNER_OS-$RUNNER_ARCH"
+        if [ "${RUNNER_ENVIRONMENT:-}" = self-hosted ]; then platform="${RUNNER_OS}SelfHosted-$RUNNER_ARCH"; fi
         {
           echo "dir=$VCPKG_DIR"
           echo "tool=$tool"
-          echo "tool_key=vcpkg-tool-$RUNNER_OS-$RUNNER_ARCH-$tag-$hash"
+          echo "platform=$platform"
+          echo "tool_key=vcpkg-tool-$platform-$tag-$hash"
         } >> "$GITHUB_OUTPUT"
 
     # The bootstrap downloads the vcpkg-tool binary from GitHub's release CDN
@@ -212,7 +218,7 @@ runs:
     # twenty packages and then failed - a flaky download, a test, a timeout -
     # threw all of them away and the next attempt started from nothing.
     #
-    # Keyed by OS + arch + the vcpkg pin + the manifest, then the lineage (the
+    # Keyed by OS (with "SelfHosted" on a self-hosted runner) + arch + the vcpkg pin + the manifest, then the lineage (the
     # cache-key-suffix, or "core"). The compiler is deliberately NOT in the
     # key: the two Linux legs (gcc, clang) and the two Windows legs (cl,
     # clang-cl) build the same x64-linux / x64-windows triplet, so they share
@@ -233,15 +239,30 @@ runs:
       env:
         VCPKG_COMMIT: ${{ inputs.vcpkg-commit != '' && inputs.vcpkg-commit || env.VCPKG_BASELINE_COMMIT }}
         MANIFEST_HASH: ${{ hashFiles('vcpkg.json') }}
+        PLATFORM: ${{ steps.clone.outputs.platform }}
         LINEAGE: ${{ inputs.cache-key-suffix != '' && inputs.cache-key-suffix || 'core' }}
       run: |
         set -euo pipefail
+        # A self-hosted runner can keep ~/.cache from job to job. The packages are then on its disk already, and the
+        # entry (more than 1 GB in some projects) is not restored again. The step "Record what was restored" makes a
+        # mark for each entry. It is good for 7 days, because the runner can delete old packages to limit its disk use.
+        marks="$HOME/.cache/vcpkg/restored"
+        mkdir -p "$marks"
+        find "$marks" -type f -mtime +6 -delete
         for kind in binaries downloads; do
           if [ "$kind" = binaries ]; then prefix=vcpkg; else prefix=vcpkg-downloads; fi
-          any="$prefix-$RUNNER_OS-$RUNNER_ARCH-"
+          any="$prefix-$PLATFORM-"
           commit="$any$VCPKG_COMMIT-"
           manifest="$commit$MANIFEST_HASH"
+          mark="$marks/$(printf %s "$manifest-$LINEAGE" | sha256sum | cut -c1-16)"
+          kept=false
+          if [ -f "$mark" ]; then
+            kept=true
+            echo "vcpkg cache $kind: already on this runner, not restored again"
+          fi
           {
+            echo "${kind}_kept=$kept"
+            echo "${kind}_mark=$mark"
             echo "${kind}_lineage=$manifest-$LINEAGE"
             echo "${kind}_manifest=$manifest"
             echo "${kind}_commit=$commit"
@@ -250,6 +271,8 @@ runs:
         done
 
     - name: Restore vcpkg binaries
+      id: binaries
+      if: steps.keys.outputs.binaries_kept != 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/vcpkg/archives
@@ -261,6 +284,8 @@ runs:
           ${{ steps.keys.outputs.binaries_any }}
 
     - name: Restore vcpkg downloads
+      id: downloads
+      if: steps.keys.outputs.downloads_kept != 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/vcpkg/downloads
@@ -282,8 +307,15 @@ runs:
       env:
         BINARIES_KEY: ${{ steps.keys.outputs.binaries_lineage }}
         DOWNLOADS_KEY: ${{ steps.keys.outputs.downloads_lineage }}
+        BINARIES_MARK: ${{ steps.keys.outputs.binaries_mark }}
+        DOWNLOADS_MARK: ${{ steps.keys.outputs.downloads_mark }}
+        BINARIES_RESTORED: ${{ steps.binaries.outputs.cache-matched-key }}
+        DOWNLOADS_RESTORED: ${{ steps.downloads.outputs.cache-matched-key }}
       run: | # zizmor: ignore[github-env] runner OS/arch, pinned commit, manifest hash and a fixed lineage name - see above
         set -euo pipefail
+        # Only an entry of this job's own lineage has all its packages, so no other entry makes a mark.
+        if [[ "$BINARIES_RESTORED" == "$BINARIES_KEY"-* ]]; then touch "$BINARIES_MARK"; fi
+        if [[ "$DOWNLOADS_RESTORED" == "$DOWNLOADS_KEY"-* ]]; then touch "$DOWNLOADS_MARK"; fi
         # The same definition of "what is in the cache" as ../save-vcpkg-cache.
         names_of() {
           local kind="$1" dir="$2" f

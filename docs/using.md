@@ -645,6 +645,12 @@ Port sources and the tools vcpkg fetches itself (CMake, Ninja, 7-Zip) land in `V
 `vcpkg-downloads-…` cache. vcpkg looks there by file name and SHA-512 before it goes upstream, so that directory is the
 asset cache and `X_VCPKG_ASSET_SOURCES` is not set. On a binary-cache hit vcpkg downloads no sources at all.
 
+`<OS>` in the three vcpkg keys is `LinuxSelfHosted` or `WindowsSelfHosted` on a self-hosted runner. `actions/cache` stores
+paths relative to the workspace, so an entry from a GitHub runner does not unpack where the workspace is on another disk.
+
+A self-hosted runner that keeps `~/.cache` from job to job restores each vcpkg entry only once in 7 days. The packages stay on
+its disk, and `~/.cache/vcpkg/restored` has a mark for each entry. A runner that starts empty restores each time.
+
 ## Tests in phases
 
 A `build.yml` leg runs its tests unless it sets `"tests": false`. Up to and including v0.1.35 the Test step was also
