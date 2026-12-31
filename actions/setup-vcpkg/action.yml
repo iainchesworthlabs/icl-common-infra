@@ -239,7 +239,7 @@ runs:
       env:
         VCPKG_COMMIT: ${{ inputs.vcpkg-commit != '' && inputs.vcpkg-commit || env.VCPKG_BASELINE_COMMIT }}
         MANIFEST_HASH: ${{ hashFiles('vcpkg.json') }}
-        PLATFORM: ${{ steps.clone.outputs.platform }}
+        CACHE_PLATFORM: ${{ steps.clone.outputs.platform }}
         LINEAGE: ${{ inputs.cache-key-suffix != '' && inputs.cache-key-suffix || 'core' }}
       run: |
         set -euo pipefail
@@ -251,7 +251,7 @@ runs:
         find "$marks" -type f -mtime +6 -delete
         for kind in binaries downloads; do
           if [ "$kind" = binaries ]; then prefix=vcpkg; else prefix=vcpkg-downloads; fi
-          any="$prefix-$PLATFORM-"
+          any="$prefix-$CACHE_PLATFORM-"
           commit="$any$VCPKG_COMMIT-"
           manifest="$commit$MANIFEST_HASH"
           mark="$marks/$(printf %s "$manifest-$LINEAGE" | sha256sum | cut -c1-16)"

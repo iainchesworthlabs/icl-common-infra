@@ -76,6 +76,24 @@ class NoPipeIntoHead(unittest.TestCase):
 
 
 @unittest.skipUnless(BASH, "needs bash")
+class MsvcEnvironmentNames(unittest.TestCase):
+    """The Visual Studio environment sets `Platform`. Windows does not tell it from PLATFORM, so a step that sets
+    PLATFORM after setup-msvc-env gets the name `Platform`, and its bash script finds no PLATFORM."""
+
+    NAMES = {"platform", "include", "lib", "libpath", "external_include", "devenvdir", "vcinstalldir", "vsinstalldir"}
+
+    def test_no_step_sets_a_name_of_the_visual_studio_environment(self):
+        files = [*ROOT.glob("actions/*/action.yml"), *ROOT.glob(".github/workflows/*.yml")]
+        self.assertTrue(files)
+        found = []
+        for path in files:
+            for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                name = re.match(r"\s+([A-Z_]+): ", line)
+                if name and name[1].lower() in self.NAMES:
+                    found.append(f"{path.relative_to(ROOT)}:{number}: {name[1]}")
+        self.assertEqual(found, [])
+
+
 class BootstrapVcpkg(unittest.TestCase):
     """The step that runs the cached vcpkg tool prints its first line and exits 0 when the tool
     keeps writing after that line."""
@@ -160,7 +178,7 @@ class BootstrapVcpkg(unittest.TestCase):
 
             def find_keys(lineage: str = "core") -> dict[str, str]:
                 return self.run_step("Work out the vcpkg cache keys", home, VCPKG_COMMIT="c", MANIFEST_HASH="m",
-                                     PLATFORM="LinuxSelfHosted-X64", LINEAGE=lineage)
+                                     CACHE_PLATFORM="LinuxSelfHosted-X64", LINEAGE=lineage)
 
             def record(keys: dict[str, str], binaries: str, downloads: str) -> None:
                 self.run_step("Record what was restored", home, BINARIES_KEY=keys["binaries_lineage"],
