@@ -33,6 +33,11 @@ inputs:
   nsis-version:
     description: The version of the Chocolatey package of NSIS.
     default: "3.13.0"
+  previous:
+    description: >-
+      A folder with the installers of one earlier version, to test the upgrade on Windows and Linux. Empty for no
+      upgrade test.
+    default: ""
   images:
     description: The container images that test the Linux packages. The first ones are the oldest supported systems.
     default: ubuntu:24.04 debian:13 ubuntu:26.04 fedora:44
@@ -158,7 +163,15 @@ runs:
       env:
         INSTALLER: ${{ steps.sign.outputs.files }}
         BUILD_DIR: ${{ inputs.build-dir }}
-      run: '& "$env:GITHUB_ACTION_PATH/Test-Installer.ps1" -Installer $env:INSTALLER -Package "$env:BUILD_DIR/icl-package.json"'
+        PREVIOUS: ${{ inputs.previous }}
+      run: |
+        $options = @{}
+        if ($env:PREVIOUS) {
+            $earlier = @(Get-ChildItem -LiteralPath $env:PREVIOUS -Filter *.exe)
+            if ($earlier.Count -ne 1) { throw "$env:PREVIOUS does not hold one setup program." }
+            $options.Previous = $earlier[0].FullName
+        }
+        & "$env:GITHUB_ACTION_PATH/Test-Installer.ps1" -Installer $env:INSTALLER -Package "$env:BUILD_DIR/icl-package.json" @options
     - name: Install and remove the .deb and the .rpm in clean containers
       if: runner.os == 'Linux'
       shell: bash
@@ -166,7 +179,8 @@ runs:
         OUTPUT: ${{ inputs.output }}
         BUILD_DIR: ${{ inputs.build-dir }}
         ICL_PACKAGE_IMAGES: ${{ inputs.images }}
-      run: bash "$GITHUB_ACTION_PATH/test_linux_packages.sh" "$OUTPUT" "$BUILD_DIR/icl-package.json"
+        PREVIOUS: ${{ inputs.previous }}
+      run: bash "$GITHUB_ACTION_PATH/test_linux_packages.sh" "$OUTPUT" "$BUILD_DIR/icl-package.json" "$PREVIOUS"
     - name: Start the programs from the disk image
       if: runner.os == 'macOS'
       shell: bash
