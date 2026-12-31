@@ -1,0 +1,1 @@
+**Generated QML code builds with MSVC 14.52.** This compiler reports C4864 (a missing `template` keyword) in the C++ that `qmlcachegen` of Qt 6.12 writes, and `/WX` made it an error. `ICL_WARNINGS_OFF_FLAG` now also has `/wd4864`, for generated files only. A project that added this flag itself can remove it.
