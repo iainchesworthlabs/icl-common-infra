@@ -439,6 +439,9 @@ In the release workflow, configure with `-DICL_RELEASE_VERSION=<version of the t
 The action puts the installers in `dist`. It installs, starts, upgrades and removes them on the runner or in clean containers, so a
 system library that the package does not ask for stops the release. Add such a library with `DEB_DEPENDS` and `RPM_LIBRARIES`.
 
+To test an upgrade too, set `previous` to a folder with the installers of an earlier version. The upgrade must give the same files as a
+new install, and keep a file of the person.
+
 ## Release notes
 
 A release always has notes from the changelog; there is no placeholder. `release-publish.yml` runs

@@ -4,7 +4,7 @@
 # Checks the .deb and the .rpm as a person meets them: each is installed in clean containers of the systems
 # it is for, its programs start, and it is removed again.
 #
-#   test_linux_packages.sh <directory with one .deb and one .rpm> <icl-package.json>
+#   test_linux_packages.sh <directory with one .deb and one .rpm> <icl-package.json> [directory with an earlier version]
 #   test_linux_packages.sh --here <directory>      on the system that installs the package, as root
 #
 # The first form needs docker, dpkg-deb, rpm, cpio and python3, and runs the second form in each container.
@@ -16,8 +16,29 @@ fail() {
   exit 1
 }
 
+install_package() {
+  if command -v apt-get > /dev/null; then
+    apt-get install -y -qq --no-install-recommends "$1"/*.deb > /dev/null
+  else
+    dnf install -y -q --setopt=install_weak_deps=False --setopt=tsflags= "$1"/*.rpm
+  fi
+}
+
+remove_package() { # <name> <a program>
+  if command -v apt-get > /dev/null; then
+    apt-get remove -y -qq "$1" > /dev/null
+  else
+    dnf remove -y -q "$1"
+  fi
+  if [ -e "/opt/$1" ] || [ -L "/usr/bin/$2" ]; then fail "the package left files behind"; fi
+}
+
+installed_version() {
+  if command -v dpkg-query > /dev/null; then dpkg-query -W -f '${Version}' "$1"; else rpm -q --qf '%{VERSION}-%{RELEASE}' "$1"; fi
+}
+
 check_here() {
-  local directory=$1 work program folder file missing code name
+  local directory=$1 work program folder file missing code name new earlier different
   local -a windows commands
   # shellcheck source=/dev/null
   . "$directory/package.env" # name, windows, commands
@@ -31,11 +52,10 @@ check_here() {
     apt-get update -qq
     # Mesa: a computer with a display has an OpenGL driver, and a container has none.
     apt-get install -y -qq --no-install-recommends desktop-file-utils libgl1-mesa-dri xauth xvfb > /dev/null
-    apt-get install -y -qq --no-install-recommends "$directory"/*.deb > /dev/null
   else
     dnf install -y -q --setopt=install_weak_deps=False desktop-file-utils findutils mesa-dri-drivers xorg-x11-server-Xvfb xauth
-    dnf install -y -q --setopt=install_weak_deps=False --setopt=tsflags= "$directory"/*.rpm
   fi
+  install_package "$directory"
 
   for program in "${windows[@]}" "${commands[@]}"; do
     [ "$(readlink -f "$(command -v "$program")")" = "$root/bin/$program" ] || fail "$program is not on the PATH"
@@ -67,13 +87,24 @@ check_here() {
   [ -s "/usr/share/doc/$name/copyright" ] || fail "the copyright file is missing"
   find "$root/share/doc" -name LICENSE | grep -q . || fail "the licence text is missing"
 
-  if command -v apt-get > /dev/null; then
-    apt-get remove -y -qq "$name" > /dev/null
-  else
-    dnf remove -y -q "$name"
-  fi
-  if [ -e "$root" ] || [ -L "/usr/bin/${windows[0]}" ]; then fail "the package left files behind"; fi
+  new=$(installed_version "$name")
+  find "$root" | sort > "$work/new"
+  remove_package "$name" "${windows[0]}"
   echo "installed, started and removed"
+
+  if [ -d "$directory/previous" ]; then
+    install_package "$directory/previous"
+    earlier=$(installed_version "$name")
+    [ "$earlier" != "$new" ] || fail "the earlier package is also version $new"
+    install_package "$directory"
+    [ "$(installed_version "$name")" = "$new" ] || fail "the upgrade from $earlier did not install $new"
+    find "$root" | sort > "$work/upgraded"
+    # Not `diff`, which the container of Fedora does not have
+    different=$(comm -3 "$work/new" "$work/upgraded")
+    [ -z "$different" ] || fail "the upgrade and a new install have different files: $different"
+    remove_package "$name" "${windows[0]}"
+    echo "upgraded from $earlier to $new"
+  fi
 }
 
 if [ "${1:-}" = "--here" ]; then
@@ -81,9 +112,10 @@ if [ "${1:-}" = "--here" ]; then
   exit 0
 fi
 
-usage="usage: test_linux_packages.sh <directory> <icl-package.json>"
+usage="usage: test_linux_packages.sh <directory> <icl-package.json> [directory with an earlier version]"
 directory=$(cd "${1:?$usage}" && pwd)
 package=${2:?$usage}
+previous=${3:-}
 shopt -s nullglob
 debs=("$directory"/*.deb)
 rpms=("$directory"/*.rpm)
@@ -124,6 +156,10 @@ diff -r --no-dereference "$work/deb" "$work/rpm" || fail "the .deb and the .rpm 
 [ "$(cd "$work/deb" && echo *)" = "opt usr" ] || fail "the package has files outside /opt and /usr"
 cp "${debs[0]}" "${rpms[0]}" "$work/packages/"
 cp "${BASH_SOURCE[0]}" "$work/packages/check.sh"
+if [ -n "$previous" ]; then
+  mkdir "$work/packages/previous"
+  cp "$previous"/*.deb "$previous"/*.rpm "$work/packages/previous/"
+fi
 chmod -R a+rX "$work"
 
 read -ra images <<< "${ICL_PACKAGE_IMAGES:-ubuntu:24.04 debian:13 ubuntu:26.04 fedora:44}"

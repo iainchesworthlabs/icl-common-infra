@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # test_disk_image.sh <file.dmg> <icl-package.json>
-# Copies each bundle from the disk image, as a person does, and starts it.
+# Copies each bundle from the disk image, as a person does, and starts it. Each bundle must have an icon.
 set -euo pipefail
 fail() {
   echo "FAIL: $*" >&2
@@ -21,6 +21,9 @@ while IFS= read -r program; do
   ditto "$mount/$program.app" "$app"
   # A Mac with Apple silicon starts no program without a signature. An ad hoc signature is sufficient here.
   codesign --verify --deep --strict "$app" || fail "the signature of $program.app is not valid"
+  icon=$(plutil -extract CFBundleIconFile raw "$app/Contents/Info.plist" 2> /dev/null || true)
+  [ -n "$icon" ] || fail "$program.app has no icon"
+  [ -s "$app/Contents/Resources/${icon%.icns}.icns" ] || fail "$program.app does not contain its icon $icon"
   env -i HOME="$work" PATH=/usr/bin:/bin TMPDIR="$work" "$app/Contents/MacOS/$program" > "$work/log" 2>&1 < /dev/null &
   pid=$!
   sleep 8

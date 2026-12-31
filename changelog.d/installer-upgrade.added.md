@@ -1,0 +1,1 @@
+**`make-installers` tests an upgrade from an earlier version.** The new input `previous` is a folder with the installers of that version, for Windows and Linux. The upgrade must give the same files as a new install.

@@ -98,6 +98,24 @@ jobs:
           cmake -S tests/package -B build -DCMAKE_BUILD_TYPE=Release -DICL_RELEASE_VERSION=1.2.3-rc.1
           cmake --build build --config Release
           cmake --install build --config Release --prefix stage
+      # An earlier version with one more file, for the test of the upgrade. macOS has no upgrade: a person replaces the program.
+      - name: Build an earlier version
+        if: runner.os != 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S tests/package -B build-earlier -DCMAKE_BUILD_TYPE=Release -DDEMO_VERSION=1.2.2
+          cmake --build build-earlier --config Release
+          cmake --install build-earlier --config Release --prefix stage-earlier
+      - name: Make the installers of the earlier version
+        if: runner.os != 'macOS'
+        uses: ./actions/make-installers
+        with:
+          build-dir: build-earlier
+          config: ${{ runner.os == 'Windows' && 'Release' || '' }}
+          stage: stage-earlier
+          output: earlier
+          images: ubuntu:24.04
       # A certificate that exists only in this run, so that the signed parts are tested too.
       - name: Make a certificate
         id: certificate
@@ -133,6 +151,7 @@ jobs:
           sign-mode: ${{ runner.os == 'Windows' && 'test' || 'false' }}
           pfx-base64: ${{ steps.certificate.outputs.pfx }}
           pfx-password: ${{ steps.certificate.outputs.password }}
+          previous: ${{ runner.os != 'macOS' && 'earlier' || '' }}
 
   static:
     name: Static analysis

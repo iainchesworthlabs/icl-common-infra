@@ -1,0 +1,1 @@
+**A program from `qt_add_executable` gets its icon, version resource and manifest.** Qt gives such a program a manifest, and `IclWindowsProgram` took it for a manifest of the project and did nothing. The installer tests now fail if a program with a window has no icon.
