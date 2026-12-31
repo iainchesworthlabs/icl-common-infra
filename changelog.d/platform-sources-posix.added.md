@@ -1,0 +1,1 @@
+**`icl_platform_sources` also takes `src/platform/posix/`**, on the systems with a POSIX interface, and `platform.cmake` of the selected platform. A project that added its `posix/` files itself removes that line.

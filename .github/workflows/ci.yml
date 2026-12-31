@@ -54,6 +54,25 @@ jobs:
       - name: Run the tests
         run: bash tests/cmake/run_tests.sh
 
+  windows-program:
+    name: Windows program resources
+    runs-on: windows-2025
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and run the test
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S tests/windows-program -B build
+          cmake --build build --config Release
+          ctest --test-dir build -C Release --output-on-failure
+
   static:
     name: Static analysis
     runs-on: ubuntu-24.04
@@ -106,7 +125,7 @@ jobs:
   ci-status:
     name: CI Status
     if: always()
-    needs: [scripts, cmake, static, dependency-scan]
+    needs: [scripts, cmake, windows-program, static, dependency-scan]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

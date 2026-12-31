@@ -1,0 +1,1 @@
+**`icl_install_qt_app` does more for each desktop system.** `LOCAL_NETWORK_USAGE` and `DOCUMENTS_USAGE` put the sentences that macOS shows into the property list. The program opens no console on Windows, unless the target sets `WIN32_EXECUTABLE`. The function also sets `ICL_APP_PROGRAM_DIR` and `ICL_APP_DATA_DIR`.

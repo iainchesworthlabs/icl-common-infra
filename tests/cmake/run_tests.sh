@@ -82,6 +82,26 @@ if cmake -S "$work/opt" -B "$work/c1" -DICL_SANITIZERS=thread -DICL_ENABLE_TRACY
 pass "sanitizers and Tracy cannot be combined"
 if cmake -S "$work/opt" -B "$work/c2" -DICL_SANITIZERS=thread,address >/dev/null 2>&1; then fail "thread + address"; fi
 pass "thread and address cannot be combined"
+# --- platform sources ---------------------------------------------------------
+mkdir -p "$work/plat/src/platform/linux" "$work/plat/src/platform/posix"
+echo 'int own() { return FROM_FRAGMENT; }' > "$work/plat/src/platform/linux/own.cpp"
+echo 'int shared() { return 2; }' > "$work/plat/src/platform/posix/shared.cpp"
+# shellcheck disable=SC2016 # CMake expands ${target}, not the shell
+echo 'target_compile_definitions(${target} PRIVATE FROM_FRAGMENT=1)' > "$work/plat/src/platform/linux/platform.cmake"
+echo 'int own(); int shared(); int main() { return own() + shared() - 3; }' > "$work/plat/main.cpp"
+cat > "$work/plat/CMakeLists.txt" <<CM
+cmake_minimum_required(VERSION 3.25)
+project(t CXX)
+list(APPEND CMAKE_MODULE_PATH "$modules")
+include(IclPlatform)
+add_executable(t main.cpp)
+icl_platform_sources(t)
+CM
+cmake -S "$work/plat" -B "$work/plat-b" >/dev/null || fail "platform: configure"
+cmake --build "$work/plat-b" >/dev/null || fail "platform: build with the posix directory and platform.cmake"
+"$work/plat-b/t" || fail "platform: run"
+pass "platform: the posix directory and platform.cmake are used"
+
 # --- generated sources ------------------------------------------------------
 mkdir -p "$work/gen"
 echo 'int gen(); int main() { return gen(); }' > "$work/gen/main.cpp"
@@ -140,13 +160,26 @@ include(IclQtApp)
 add_executable(app main.cpp)
 set_target_properties(app PROPERTIES OUTPUT_NAME demo)
 icl_install_qt_app(app BUNDLE_IDENTIFIER org.example.demo DISPLAY_NAME Demo
+    LOCAL_NETWORK_USAGE "Demo connects to the box & shows its data."
     NOTICE_EXCLUDE catch2)
+get_target_property(window app WIN32_EXECUTABLE)
+message(STATUS "WINDOW=\${window} DIRS=\${ICL_APP_PROGRAM_DIR},\${ICL_APP_DATA_DIR}")
 CM
 git -C "$work/qtapp" init -q && git -C "$work/qtapp" -c user.name=t -c user.email=t@example.org add -A \
   && git -C "$work/qtapp" -c user.name=t -c user.email=t@example.org commit -q -m init
 commit="$(git -C "$work/qtapp" rev-parse HEAD)"
-cmake -S "$work/qtapp" -B "$work/qtapp-b" -DVCPKG_INSTALLED_DIR="$work/qtapp" -DVCPKG_TARGET_TRIPLET=vcpkg >/dev/null \
+cmake -S "$work/qtapp" -B "$work/qtapp-b" -DVCPKG_INSTALLED_DIR="$work/qtapp" -DVCPKG_TARGET_TRIPLET=vcpkg >"$work/qtapp.log" \
   || fail "qt app: configure"
+grep -q "WINDOW=ON DIRS=bin,bin" "$work/qtapp.log" || fail "qt app: window program and directories"
+python3 - "$work/qtapp-b/app-Info.plist.in" <<'PY' || fail "qt app: property list"
+import plistlib, sys
+with open(sys.argv[1], "rb") as file:
+    plist = plistlib.load(file)
+assert plist["NSLocalNetworkUsageDescription"] == "Demo connects to the box & shows its data."
+assert plist["CFBundleIdentifier"] == "${MACOSX_BUNDLE_GUI_IDENTIFIER}"
+assert "NSDocumentsFolderUsageDescription" not in plist
+PY
+pass "qt app: window program, directories and the sentences for macOS"
 cmake --build "$work/qtapp-b" >/dev/null || fail "qt app: build"
 cmake --install "$work/qtapp-b" --prefix "$work/qtapp-i" >/dev/null || fail "qt app: install"
 doc="$work/qtapp-i/share/doc/demo"

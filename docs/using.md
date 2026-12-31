@@ -317,11 +317,24 @@ include(IclHardening)   # icl::hardening
 include(IclSanitizers)  # ICL_SANITIZERS=address,undefined | thread
 include(IclTracy)       # icl::tracy, ICL_ENABLE_TRACY
 include(IclCoverage)    # icl::coverage, ICL_ENABLE_COVERAGE
-include(IclPlatform)    # icl_platform_sources(<target>) picks src/platform/<os>/
+include(IclPlatform)    # icl_platform_sources(<target>) picks src/platform/<os>/, and posix/ if there is one
+include(IclWindowsProgram)  # a manifest and a version resource for each program, on Windows only
 ```
 
 Sanitizers, Tracy, coverage and fuzzing are mutually exclusive; the configure stops with a
 message when two are on.
+
+### Windows manifest and version resource
+
+`IclWindowsProgram` needs only the `include()`. At the end of the configure step it gives each program of the project a
+manifest (no administrator rights, long paths, UTF-8) and a version resource. The firewall and UAC prompts show the
+`FileDescription` of that resource. The default is the `DISPLAY_NAME` of the application. For other programs, set it:
+
+```cmake
+set_target_properties(rig_cli PROPERTIES ICL_FILE_DESCRIPTION "Test rig command line")
+```
+
+`ICL_ICON` adds an `.ico` file. `ICL_NO_WINDOWS_PROGRAM` leaves a target alone, and so does a `.manifest` source of its own.
 
 ### Packaging a Qt application
 
@@ -336,6 +349,12 @@ icl_install_qt_app(snake_app
     DISPLAY_NAME Snake
     NOTICE_EXCLUDE catch2)          # in vcpkg.json, but not shipped
 ```
+
+A program that connects to the local network or writes to Documents also gives the sentence that macOS shows
+(`LOCAL_NETWORK_USAGE`, `DOCUMENTS_USAGE`). For other files of the program, install helper programs to
+`${ICL_APP_PROGRAM_DIR}` and data to `${ICL_APP_DATA_DIR}`, which the call sets. On Windows the program opens no console
+(`WIN32_EXECUTABLE`), unless the target sets that property itself. A window program shows the text of `--help` in a message
+box, so a test that starts it with `--help` sets `QT_COMMAND_LINE_PARSER_NO_GUI_MESSAGE_BOXES=1`.
 
 It sets the macOS bundle properties (the identifier, the name, and the version from `PROJECT_VERSION`), installs the
 program, runs Qt's deploy step so the install tree runs without Qt, and removes the QML debugging plugins
@@ -501,6 +520,19 @@ The check runs in `policy-checks` and in `precheck.py` when the project has `too
 be `{}`: every key is optional, and the defaults are the layout of `cubeulator` (`platform_dir`, `section_prefixes`,
 `scan_roots`, `root_files`, `skip_prefixes`, `cmake_exempt`, `not_platforms`, `wired_relative_to`, `interfaces_hint`; the
 docstring of the script lists them). It replaces `cubeulator`'s PowerShell script of the same rules.
+
+A repository with `src/platform/<os>/` in each library and application lists the directories instead:
+
+```json
+{
+  "platform_dirs": ["libs/*/src/platform", "apps/*/src/platform"],
+  "required_platforms": ["windows", "macos", "linux"],
+  "scan_roots": ["apps", "libs", "tests", "cmake"]
+}
+```
+
+The check then makes sure that CMake chooses each directory, that each subdirectory is a platform (or `posix`), and that no
+required platform is missing.
 
 ## The nightly summary
 

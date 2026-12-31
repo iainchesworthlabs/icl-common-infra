@@ -48,6 +48,27 @@ key is optional and the values below are the defaults:
       "interfaces_hint":  "src/app/interfaces/"
     }
 
+A repository with several libraries and applications (`libs/<lib>/src/platform/<os>/` and
+`apps/<app>/src/platform/<os>/`, chosen by icl_platform_sources) sets `platform_dirs` instead
+of `platform_dir`, to a list of glob patterns:
+
+    {
+      "platform_dirs":      ["libs/*/src/platform", "apps/*/src/platform"],
+      "required_platforms": ["windows", "macos", "linux"],
+      "scan_roots":         ["apps", "libs", "tests", "cmake"]
+    }
+
+Each directory that matches is a platform section, and `section_prefixes` adds others (its
+default is then only "tests/platform/"). The `unwired` rule changes: the files need no
+fragment, because icl_platform_sources takes all of them, but
+
+  - the CMakeLists.txt above the directory must use icl_platform_sources or ICL_PLATFORM;
+  - each subdirectory has the name of a platform that CMake can select, or is in `not_platforms`;
+  - each platform of `required_platforms` (default: none) has a subdirectory, so that a missing
+    platform shows in the pull request and not in the first build on that system.
+
+A platform.cmake in a section may name the system. All other CMake files may not.
+
 Files git ignores (build output, generated headers) are not scanned. With no git, or no work
 tree, everything is, which is noisier and never quieter.
 
@@ -65,7 +86,11 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+PLATFORMS = {"windows", "macos", "linux", "ios", "android", "wasm"}  # ICL_PLATFORM of IclPlatform.cmake
+
 DEFAULTS = {
+    "platform_dirs": [],
+    "required_platforms": [],
     "platform_dir": "src/app/platform",
     "section_prefixes": ["src/app/platform/", "tests/platform/"],
     "scan_roots": ["src", "tests", "tools", "cmake"],
@@ -299,12 +324,52 @@ def check_wiring(root: Path, cfg: dict) -> list[Violation]:
     return found
 
 
+def check_many(root: Path, cfg: dict) -> list[Violation]:
+    """The `unwired` rule for a repository with a platform directory in each library."""
+    found: list[Violation] = []
+
+    def add(path: Path, text: str, hint: str) -> None:
+        found.append(Violation("unwired", path.relative_to(root).as_posix(), 1, text, hint))
+
+    for section in platform_sections(root, cfg):
+        owner = next((p / "CMakeLists.txt" for p in section.parents if (p / "CMakeLists.txt").is_file()), None)
+        lines = owner.read_text(encoding="utf-8", errors="replace").splitlines() if owner else []
+        if not any(re.search(r"\bicl_platform_sources\b|\bICL_PLATFORM\b", re.sub(r"#.*$", "", line)) for line in lines):
+            add(section, "no CMakeLists.txt above it chooses the platform", "Call icl_platform_sources(<target>).")
+        names = {p.name for p in section.iterdir() if p.is_dir()}
+        for name in sorted(names - PLATFORMS - set(cfg["not_platforms"])):
+            add(section / name, f"{name} is not a platform", f"Use one of {', '.join(sorted(PLATFORMS))}, or posix.")
+        for name in cfg["required_platforms"]:
+            if name not in names:
+                add(section, f"no {name}/ directory", f"Implement the interface for {name}.")
+    return found
+
+
+def platform_sections(root: Path, cfg: dict) -> list[Path]:
+    return sorted({p for pattern in cfg["platform_dirs"] for p in root.glob(pattern) if p.is_dir()})
+
+
+def with_sections(root: Path, cfg: dict) -> dict:
+    """The settings with the sections that `platform_dirs` finds."""
+    if not cfg["platform_dirs"]:
+        return cfg
+    sections = [p.relative_to(root).as_posix() for p in platform_sections(root, cfg)]
+    prefixes = ["tests/platform/"] if cfg["section_prefixes"] == DEFAULTS["section_prefixes"] else cfg["section_prefixes"]
+    return cfg | {
+        "platform_dir": "src/platform",  # For the hints
+        "interfaces_hint": "",
+        "section_prefixes": [*prefixes, *(f"{s}/" for s in sections)],
+        "cmake_exempt": [*cfg["cmake_exempt"], *(f"{s}/*/platform.cmake" for s in sections)],
+    }
+
+
 def check(root: Path, cfg: dict) -> tuple[list[Violation], int, int]:
+    cfg = with_sections(root, cfg)
     files, skipped = candidates(root, cfg)
     violations: list[Violation] = []
     for path in files:
         violations.extend(scan_file(root, path, cfg))
-    violations.extend(check_wiring(root, cfg))
+    violations.extend(check_many(root, cfg) if cfg["platform_dirs"] else check_wiring(root, cfg))
     return violations, len(files), skipped
 
 
@@ -336,7 +401,11 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, ValueError, json.JSONDecodeError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
-    if not (root / cfg["platform_dir"]).is_dir():
+    if cfg["platform_dirs"]:
+        if not platform_sections(root, cfg):
+            print(f"error: no directory under '{root}' matches platform_dirs. Pass --root.", file=sys.stderr)
+            return 2
+    elif not (root / cfg["platform_dir"]).is_dir():
         print(f"error: no {cfg['platform_dir']}/ under '{root}'. Pass --root.", file=sys.stderr)
         return 2
 
