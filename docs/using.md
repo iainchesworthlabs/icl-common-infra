@@ -315,7 +315,7 @@ find_package(Qt6 REQUIRED COMPONENTS Quick)          # FindQt6.cmake honours MYP
 include(IclWarnings)    # icl::warnings
 include(IclHardening)   # icl::hardening
 include(IclSanitizers)  # ICL_SANITIZERS=address,undefined | thread
-include(IclTracy)       # icl::tracy, ICL_ENABLE_TRACY
+include(IclTracy)       # icl::tracy, ICL_ENABLE_TRACY; after IclSanitizers
 include(IclCoverage)    # icl::coverage, ICL_ENABLE_COVERAGE
 include(IclPlatform)    # icl_platform_sources(<target>) picks src/platform/<os>/, and posix/ if there is one
 include(IclWindowsProgram)  # a manifest and a version resource for each program, on Windows only
@@ -323,6 +323,30 @@ include(IclWindowsProgram)  # a manifest and a version resource for each program
 
 Sanitizers, Tracy, coverage and fuzzing are mutually exclusive; the configure stops with a
 message when two are on.
+
+### Tracy
+
+`IclTracy` follows section 8 of the [standard](standard.md): an application has Tracy in every build, and the person turns
+it on in a release. Select the vcpkg feature `profiling` in the Debug and release presets, and `ICL_ENABLE_TRACY` is then
+`ON` by default, except with a sanitizer, coverage or fuzzing, and on Android, iOS and WebAssembly. The project needs an
+overlay port with the client options of the standard; `cmake/ports/tracy` of `icl-cpp-template` is one to copy.
+
+| The module finds | It does |
+|---|---|
+| A release build without Tracy and without an opt-out | Warns |
+| A release build whose client lacks `TRACY_MANUAL_LIFETIME` or `TRACY_ON_DEMAND` | Stops the configure |
+| A client without `TRACY_NO_CODE_TRANSFER` or `TRACY_TIMER_FALLBACK`, or one that announces itself on the network | Warns |
+| `ICL_TRACY_RELEASE_OPT_OUT` and a release build with Tracy on | Warns that the build is not for distribution |
+
+A project that must keep Tracy out of its releases gives the reason before the include:
+
+```cmake
+set(ICL_TRACY_RELEASE_OPT_OUT "a loader on an aircraft network opens no port")
+include(IclTracy)
+```
+
+The module no longer defines `TRACY_ON_DEMAND` and `TRACY_ONLY_LOCALHOST`. They reached only the code that uses the client
+and not the client itself. Set them in the port, which exports them.
 
 ### Windows manifest and version resource
 

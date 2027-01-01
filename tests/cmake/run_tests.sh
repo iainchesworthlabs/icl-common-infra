@@ -64,6 +64,7 @@ list(APPEND CMAKE_MODULE_PATH "$modules")
 include(IclSanitizers)
 include(IclWarnings)
 include(IclHardening)
+set(ICL_TRACY_RELEASE_OPT_OUT "a test program")
 include(IclTracy)
 include(IclCoverage)
 include(IclPlatform)
@@ -82,6 +83,57 @@ if cmake -S "$work/opt" -B "$work/c1" -DICL_SANITIZERS=thread -DICL_ENABLE_TRACY
 pass "sanitizers and Tracy cannot be combined"
 if cmake -S "$work/opt" -B "$work/c2" -DICL_SANITIZERS=thread,address >/dev/null 2>&1; then fail "thread + address"; fi
 pass "thread and address cannot be combined"
+# --- Tracy ------------------------------------------------------------------
+# A stand-in for the Tracy package, with the client options that the port exports.
+mkdir -p "$work/tracy/pkg" "$work/tracy/proj"
+cat > "$work/tracy/pkg/TracyConfig.cmake" <<'CM'
+add_library(Tracy::TracyClient INTERFACE IMPORTED)
+set_target_properties(Tracy::TracyClient PROPERTIES INTERFACE_COMPILE_DEFINITIONS "${FAKE_TRACY_OPTIONS}")
+CM
+cat > "$work/tracy/proj/CMakeLists.txt" <<CM
+cmake_minimum_required(VERSION 3.25)
+project(t NONE)
+list(APPEND CMAKE_MODULE_PATH "$modules")
+include(IclTracy)
+message(STATUS "TRACY=\${ICL_ENABLE_TRACY}")
+CM
+good="TRACY_MANUAL_LIFETIME;TRACY_ON_DEMAND;TRACY_NO_CODE_TRANSFER;TRACY_TIMER_FALLBACK;TRACY_NO_BROADCAST"
+# tracy_case <what> <ok|fail> <TRACY=ON|TRACY=OFF|-> <text in the output, or "quiet" for no warning> <cmake arguments...>
+tracy_case() {
+  local what="$1" result="$2" state="$3" text="$4" out status=ok
+  shift 4
+  rm -rf "$work/tracy/b"
+  out="$(cmake --no-warn-unused-cli -S "$work/tracy/proj" -B "$work/tracy/b" -DTracy_DIR="$work/tracy/pkg" "$@" 2>&1)" || status=fail
+  out="$(echo "$out" | tr -s ' \n' ' ')"   # CMake wraps its messages
+  [ "$status" = "$result" ] || fail "tracy: $what: $status"
+  if [ "$state" != - ]; then [[ "$out" == *"$state"* ]] || fail "tracy: $what: not $state"; fi
+  if [ "$text" = quiet ]; then
+    [[ "$out" != *"CMake Warning"* ]] || fail "tracy: $what: unexpected warning: $out"
+  else
+    [[ "$out" == *"$text"* ]] || fail "tracy: $what: no '$text' in: $out"
+  fi
+  pass "tracy: $what"
+}
+feature=-DVCPKG_MANIFEST_FEATURES=profiling
+release=-DCMAKE_BUILD_TYPE=Release
+debug=-DCMAKE_BUILD_TYPE=Debug
+tracy_case "the feature turns it on in Debug" ok TRACY=ON quiet $debug $feature "-DFAKE_TRACY_OPTIONS=$good"
+tracy_case "the feature turns it on in Release" ok TRACY=ON quiet $release $feature "-DFAKE_TRACY_OPTIONS=$good"
+tracy_case "a release build without it gives a warning" ok TRACY=OFF "has no Tracy profiler in it" $release
+tracy_case "a Debug build without it does not" ok TRACY=OFF quiet $debug
+tracy_case "an opt-out keeps it out of a release build" ok TRACY=OFF quiet $release $feature "-DICL_TRACY_RELEASE_OPT_OUT=no ports"
+tracy_case "an opt-out keeps it in a Debug build" ok TRACY=ON quiet $debug $feature "-DICL_TRACY_RELEASE_OPT_OUT=no ports" "-DFAKE_TRACY_OPTIONS=$good"
+tracy_case "a profiling build of an opt-out is not for distribution" ok TRACY=ON "Do not distribute it" $release -DICL_ENABLE_TRACY=ON "-DICL_TRACY_RELEASE_OPT_OUT=no ports" "-DFAKE_TRACY_OPTIONS=$good"
+tracy_case "a coverage build leaves it out" ok TRACY=OFF quiet $release $feature -DICL_ENABLE_COVERAGE=ON
+tracy_case "a sanitizer build leaves it out" ok TRACY=OFF quiet $release $feature -DICL_SANITIZERS=thread
+tracy_case "a release client that starts by itself is refused" fail - "without TRACY_MANUAL_LIFETIME" $release $feature "-DFAKE_TRACY_OPTIONS=${good/TRACY_MANUAL_LIFETIME;/}"
+tracy_case "a release client that always records is refused" fail - "without TRACY_ON_DEMAND" $release $feature "-DFAKE_TRACY_OPTIONS=${good/TRACY_ON_DEMAND;/}"
+tracy_case "a client without options is allowed in Debug, with a warning" ok TRACY=ON "TRACY_MANUAL_LIFETIME" $debug $feature
+tracy_case "a client that sends files gives a warning" ok TRACY=ON "read the person's files" $release $feature "-DFAKE_TRACY_OPTIONS=${good/TRACY_NO_CODE_TRANSFER;/}"
+tracy_case "a client that can end the program gives a warning" ok TRACY=ON "invariant TSC" $release $feature "-DFAKE_TRACY_OPTIONS=${good/TRACY_TIMER_FALLBACK;/}"
+tracy_case "a client that announces itself gives a warning" ok TRACY=ON "announces itself" $release $feature "-DFAKE_TRACY_OPTIONS=${good/;TRACY_NO_BROADCAST/}"
+tracy_case "a client for this computer only may announce itself to it" ok TRACY=ON quiet $release $feature "-DFAKE_TRACY_OPTIONS=${good/TRACY_NO_BROADCAST/TRACY_ONLY_LOCALHOST}"
+
 # --- platform sources ---------------------------------------------------------
 mkdir -p "$work/plat/src/platform/linux" "$work/plat/src/platform/posix"
 echo 'int own() { return FROM_FRAGMENT; }' > "$work/plat/src/platform/linux/own.cpp"
