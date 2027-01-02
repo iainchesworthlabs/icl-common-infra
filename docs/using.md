@@ -360,9 +360,33 @@ set_target_properties(rig_cli PROPERTIES ICL_FILE_DESCRIPTION "Test rig command 
 
 `ICL_ICON` adds an `.ico` file. `ICL_NO_WINDOWS_PROGRAM` leaves a target alone, and so does a `.manifest` source of its own.
 
+### Build information and components
+
+`icl_build_info(<new target> OUTPUT <file> NAME <name> ...)` from `IclBuildInfo` writes one JSON file with what an About
+box shows: the version, the commit, the compiler, and each component with its version, licence and licence text. It is data
+only. Each program has its own window. The names in the file are in the head of `cmake/IclBuildInfo.cmake`.
+
+A Qt application gets it from `icl_install_qt_app`, with the same components as `THIRD-PARTY-NOTICES.txt`:
+
+```cmake
+icl_install_qt_app(snake_app
+    BUNDLE_IDENTIFIER io.github.owner.snake
+    NOTICE_EXCLUDE catch2
+    BUILD_INFO snake_ui)            # the target that gets the Qt resource :/icl/build-info.json
+```
+
+- The target runs in each build, so the commit is correct after a commit with no new configure. It writes the file only
+  when the contents change.
+- `SOURCE.txt` then names the commit that the program shows.
+- The configure stops when vcpkg installed a library that is not in the components. Add it to `NOTICE_PACKAGES`, or to
+  `NOTICE_EXCLUDE` if the program does not contain it. Without `BUILD_INFO` there is no such check.
+- The file has the date of the commit, not the time of the build, so that the same source gives the same program. It has
+  no path, user name or computer name.
+- Code that is not from vcpkg or Qt, for example a copied file or a font, is not in the list.
+
 ### Packaging a Qt application
 
-`icl_install_qt_app(<target> BUNDLE_IDENTIFIER <id> [DISPLAY_NAME <name>] [NOTICE_EXCLUDE <pkg>...])` from `IclQtApp`
+`icl_install_qt_app(<target> BUNDLE_IDENTIFIER <id> [DISPLAY_NAME <name>] [NOTICE_EXCLUDE <pkg>...] [BUILD_INFO <target>])` from `IclQtApp`
 is the whole install step for a Qt application. Call it from the application's directory after `qt_add_executable`
 and `qt_add_qml_module`, with `project(... VERSION ... HOMEPAGE_URL ...)` set:
 

@@ -267,6 +267,88 @@ if cmake -S "$work/qtapp" -B "$work/qtapp-b2" -DVCPKG_INSTALLED_DIR="$work/qtapp
 fi
 tr '\n' ' ' < "$work/missing.log" | grep -q "no licence file.*zlib" || fail "notices: the error names the package"
 pass "notices: a dependency with no licence file stops the configure"
+# --- build information and components --------------------------------------------
+info="$work/info"
+mkdir -p "$info/installed/t/share/fmt" "$info/installed/t/share/helper" "$info/installed/t/share/catch2" "$info/installed/vcpkg/info"
+printf 'Copyright (c) "A; B" [x] \\ C\r\n\tline two\f\nend \xc2\xa9\n' > "$info/installed/t/share/fmt/copyright"
+echo '{ "packages": [ { "name": "fmt", "versionInfo": "12.1.0#3", "licenseConcluded": "MIT", "homepage": "https://example.org/fmt" }, { "name": "x" } ] }' \
+  > "$info/installed/t/share/fmt/vcpkg.spdx.json"
+printf 't/\nt/include/\nt/include/fmt/core.h\nt/share/fmt/copyright\n' > "$info/installed/vcpkg/info/fmt_12.1.0_t.list"
+printf 't/\nt/share/helper/helper.cmake\n' > "$info/installed/vcpkg/info/helper_1_t.list"
+printf 't/\nt/debug/lib/libcatch2.a\n' > "$info/installed/vcpkg/info/catch2_3_t.list"
+printf 'other/include/x.h\n' > "$info/installed/vcpkg/info/hosttool_1_other.list"
+echo "GPL text" > "$info/LICENSE"
+echo 'int main() { return 0; }' > "$info/main.cpp"
+cat > "$info/CMakeLists.txt" <<CM
+cmake_minimum_required(VERSION 3.25)
+project(demo VERSION 1.2.3 HOMEPAGE_URL "https://example.org/demo" LANGUAGES CXX)
+list(APPEND CMAKE_MODULE_PATH "$modules")
+set(Qt6_VERSION 6.12.0)
+function(qt_generate_deploy_qml_app_script)
+    cmake_parse_arguments(A "NO_UNSUPPORTED_PLATFORM_ERROR;NO_TRANSLATIONS" "TARGET;OUTPUT_SCRIPT" "" \${ARGN})
+    set(\${A_OUTPUT_SCRIPT} "\${CMAKE_CURRENT_BINARY_DIR}/fake_deploy.cmake" PARENT_SCOPE)
+    file(WRITE "\${CMAKE_CURRENT_BINARY_DIR}/fake_deploy.cmake" "")
+endfunction()
+function(qt_add_resources target name)
+    message(STATUS "RESOURCE \${target} \${name} \${ARGN}")
+endfunction()
+include(IclQtApp)
+add_executable(demo main.cpp)
+icl_install_qt_app(demo BUNDLE_IDENTIFIER org.example.demo DISPLAY_NAME Demo
+    NOTICE_PACKAGES fmt NOTICE_EXCLUDE \${NOT_SHIPPED} BUILD_INFO demo)
+CM
+echo "/b*/" > "$info/.gitignore"
+info_git() { git -C "$info" -c user.name=t -c user.email=t@example.org "$@"; }
+info_git init -q && info_git add -A && info_git commit -q -m init
+info_commit="$(info_git rev-parse HEAD)"
+info_configure() {
+  cmake -S "$info" -B "$info/$1" -DCMAKE_BUILD_TYPE=Release -DVCPKG_INSTALLED_DIR="$info/installed" -DVCPKG_TARGET_TRIPLET=t "${@:2}" 2>&1
+}
+if out="$(info_configure b1)"; then fail "build info: a component that is not in the list must stop the configure"; fi
+out="$(echo "$out" | tr -s ' \n' ' ')"
+[[ "$out" == *"not in the list: catch2."* ]] || fail "build info: the error names only catch2: $out"
+pass "build info: a component that is not in the list stops the configure"
+out="$(info_configure b2 -DNOT_SHIPPED=catch2)" || fail "build info: configure: $out"
+file="$info/b2/demo-build-info.json"
+[[ "$out" == *"RESOURCE demo demo_build_info PREFIX;/icl;FILES;$file"* ]] || fail "build info: the Qt resource: $out"
+cmake --build "$info/b2" >/dev/null || fail "build info: build"
+GITHUB_RUN_NUMBER=412 cmake --build "$info/b2" >/dev/null
+python3 - "$file" "$info_commit" <<'PY' || fail "build info: contents"
+import datetime, json, sys
+with open(sys.argv[1], encoding="utf-8") as file:
+    info = json.load(file)
+expected = {"format": 1, "name": "Demo", "version": "1.2.3", "homepage": "https://example.org/demo", "licence": "GPL-3.0-or-later",
+            "licence_text": "GPL text\n", "commit": sys.argv[2], "changed_files": False, "build_number": "412",
+            "build_type": "Release", "qt": "6.12.0"}
+assert {name: info[name] for name in expected} == expected, info
+assert info["describe"] == sys.argv[2][:len(info["describe"])] and info["compiler"] and info["system"] and info["architecture"], info
+datetime.datetime.fromisoformat(info["commit_date"])
+qt, fmt = info["components"]
+assert qt["name"] == "Qt" and qt["version"] == "6.12.0" and "LGPL" in qt["licence"] and "Copyright The Qt Company" in qt["text"]
+assert fmt == {"name": "fmt", "version": "12.1.0", "licence": "MIT", "homepage": "https://example.org/fmt",
+               "text": 'Copyright (c) "A; B" [x] \\ C\n\tline two\nend \u00a9\n'}, fmt
+PY
+pass "build info: commit, build, components and their licence text"
+touch -d 2020-01-01 "$file"
+GITHUB_RUN_NUMBER=412 cmake --build "$info/b2" >/dev/null
+[ "$(date -r "$file" +%Y)" = 2020 ] || fail "build info: a build with no change must not write the file"
+pass "build info: a build with no change does not write the file"
+echo "int other;" >> "$info/main.cpp"
+cmake --build "$info/b2" >/dev/null
+grep -q '"changed_files" : true' "$file" || fail "build info: changed files"
+info_git commit -q -a -m second
+cmake --install "$info/b2" --prefix "$info/b2/i" >/dev/null
+grep -q "^Commit: $info_commit\$" "$info/b2/i/share/doc/demo/SOURCE.txt" || fail "source info: the commit of the program"
+pass "build info: changed files, and SOURCE.txt has the commit of the program"
+rm -rf "$info/.git"
+(unset GITHUB_SHA; GIT_CEILING_DIRECTORIES="$work" cmake --build "$info/b2" >/dev/null)
+python3 - "$file" <<'PY' || fail "build info: no git"
+import json, sys
+info = json.load(open(sys.argv[1], encoding="utf-8"))
+assert (info["commit"], info["commit_date"], info["changed_files"]) == ("unknown", "", None), info
+PY
+pass "build info: unknown commit without git"
+
 mkdir -p "$work/noid" && cat > "$work/noid/CMakeLists.txt" <<CM
 cmake_minimum_required(VERSION 3.25)
 project(d VERSION 1.0 LANGUAGES CXX)
