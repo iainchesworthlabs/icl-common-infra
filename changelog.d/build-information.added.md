@@ -1,0 +1,1 @@
+**A program can show what it is made from.** `icl_install_qt_app(... BUILD_INFO <target>)`, or `icl_build_info` (`IclBuildInfo`) without Qt, gives the program its version, commit, compiler and the list of components with their licence texts as JSON, for an About box. The configure stops when vcpkg installed a library that is not in the list.

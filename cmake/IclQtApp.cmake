@@ -6,7 +6,8 @@
 #       [LOCAL_NETWORK_USAGE <sentence>]
 #       [DOCUMENTS_USAGE <sentence>]
 #       [NOTICE_EXCLUDE <vcpkg package>...]
-#       [NOTICE_PACKAGES <vcpkg package>...])
+#       [NOTICE_PACKAGES <vcpkg package>...]
+#       [BUILD_INFO <target>])
 #
 # Everything a Qt application needs to be packaged, in one call from the application's directory,
 # after qt_add_executable and qt_add_qml_module:
@@ -28,6 +29,10 @@
 # program that connects to an address on the local network, and the second one to a program that writes
 # to Documents without a file dialog. A sentence says what the program does with the access.
 #
+# BUILD_INFO puts the build information and the list of components (see IclBuildInfo.cmake) in a target, usually the
+# library with the user interface, as the Qt resource :/icl/build-info.json. The components are those of
+# THIRD-PARTY-NOTICES.txt, and SOURCE.txt names the same commit.
+#
 # In the scope of the caller, the function sets where to install the other files of the program:
 #
 #   ICL_APP_PROGRAM_DIR   helper programs: bin, or <name>.app/Contents/MacOS
@@ -43,6 +48,7 @@
 
 include_guard(GLOBAL)
 include("${CMAKE_CURRENT_LIST_DIR}/IclNotices.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/IclBuildInfo.cmake")
 
 # Writes the property list template with the sentences that macOS shows. CMake fills in the MACOSX_BUNDLE names.
 # Reads ARG_LOCAL_NETWORK_USAGE and ARG_DOCUMENTS_USAGE of icl_install_qt_app.
@@ -97,7 +103,7 @@ function(_icl_write_info_plist target)
 endfunction()
 
 function(icl_install_qt_app target)
-    cmake_parse_arguments(ARG "" "BUNDLE_IDENTIFIER;DISPLAY_NAME;LOCAL_NETWORK_USAGE;DOCUMENTS_USAGE" "NOTICE_EXCLUDE;NOTICE_PACKAGES" ${ARGN})
+    cmake_parse_arguments(ARG "" "BUNDLE_IDENTIFIER;DISPLAY_NAME;LOCAL_NETWORK_USAGE;DOCUMENTS_USAGE;BUILD_INFO" "NOTICE_EXCLUDE;NOTICE_PACKAGES" ${ARGN})
     if(NOT TARGET ${target})
         message(FATAL_ERROR "icl_install_qt_app: '${target}' is not a target")
     endif()
@@ -179,6 +185,20 @@ function(icl_install_qt_app target)
         install(DIRECTORY "${PROJECT_SOURCE_DIR}/LICENSES" DESTINATION "${doc_dir}")
     endif()
 
+    set(build_info "")
+    if(ARG_BUILD_INFO)
+        set(build_info "${CMAKE_CURRENT_BINARY_DIR}/${name}-build-info.json")
+        icl_build_info(${target}_build_info
+            OUTPUT "${build_info}"
+            NAME "${ARG_DISPLAY_NAME}"
+            QT_VERSION "${Qt6_VERSION}"
+            PACKAGES ${ARG_NOTICE_PACKAGES}
+            EXCLUDE ${ARG_NOTICE_EXCLUDE})
+        set_source_files_properties("${build_info}" PROPERTIES GENERATED ON QT_RESOURCE_ALIAS build-info.json)
+        qt_add_resources(${ARG_BUILD_INFO} ${target}_build_info PREFIX "/icl" FILES "${build_info}")
+        add_dependencies(${ARG_BUILD_INFO} ${target}_build_info)
+    endif()
+
     install(CODE "
         include([[${CMAKE_CURRENT_FUNCTION_LIST_DIR}/IclNotices.cmake]])
         icl_write_source_info(
@@ -187,5 +207,6 @@ function(icl_install_qt_app target)
             VERSION [[${PROJECT_VERSION}]]
             SOURCE_DIR [[${PROJECT_SOURCE_DIR}]]
             URL [[${PROJECT_HOMEPAGE_URL}]]
-            QT_VERSION [[${Qt6_VERSION}]])")
+            QT_VERSION [[${Qt6_VERSION}]]
+            BUILD_INFO [[${build_info}]])")
 endfunction()
